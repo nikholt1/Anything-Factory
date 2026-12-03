@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Chess</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font-family: system-ui, sans-serif;
+        background: #f5f5f5;
+        color: #202124;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        min-height: 100vh;
+        margin: 0;
+        display: grid;
+        place-items: center;
+        padding: 1.5rem 0.5rem;
+      }
+
+      main {
+        width: min(94vw, 42rem);
+      }
+
+      h1 {
+        margin: 0 0 1rem;
+        text-align: center;
+        font-size: clamp(1.4rem, 5vw, 2rem);
+      }
+
+      .board-layout {
+        display: grid;
+        grid-template-columns: 1.25rem minmax(0, 1fr);
+        gap: 0.25rem;
+        align-items: stretch;
+      }
+
+      .rank-labels {
+        display: grid;
+        grid-template-rows: repeat(8, 1fr);
+      }
+
+      .rank-labels span,
+      .file-labels span {
+        display: grid;
+        place-items: center;
+        font-size: clamp(0.65rem, 2.5vw, 0.85rem);
+        font-weight: 600;
+      }
+
+      .board {
+        overflow: hidden;
+        border: 2px solid #34261d;
+        display: grid;
+        grid-template-rows: repeat(8, 1fr);
+        aspect-ratio: 1;
+      }
+
+      .rank {
+        display: grid;
+        grid-template-columns: repeat(8, minmax(0, 1fr));
+      }
+
+      .square {
+        display: grid;
+        place-items: center;
+        aspect-ratio: 1;
+        font-family: "Segoe UI Symbol", "Noto Sans Symbols 2", "DejaVu Sans", serif;
+        font-size: clamp(1.35rem, 8vw, 3.25rem);
+        line-height: 1;
+        user-select: none;
+      }
+
+      .light {
+        background: #f0d9b5;
+      }
+
+      .dark {
+        background: #b58863;
+      }
+
+      .file-labels {
+        display: grid;
+        grid-template-columns: 1.25rem repeat(8, minmax(0, 1fr));
+        gap: 0.25rem;
+        margin-top: 0.2rem;
+      }
+
+      @media (max-width: 360px) {
+        .board-layout {
+          grid-template-columns: 1rem minmax(0, 1fr);
+          gap: 0.15rem;
+        }
+
+        .file-labels {
+          grid-template-columns: 1rem repeat(8, minmax(0, 1fr));
+          gap: 0.15rem;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Chess</h1>
+      <div class="board-layout">
+        <div class="rank-labels" aria-hidden="true">
+          <span>8</span><span>7</span><span>6</span><span>5</span>
+          <span>4</span><span>3</span><span>2</span><span>1</span>
+        </div>
+        <div class="board" role="grid" aria-label="Chess starting position, White at the bottom">
+          <div class="rank" role="row" aria-label="Rank 8">
+            <div class="square light" role="gridcell" data-square="a8" aria-label="A8, black rook">♜</div>
+            <div class="square dark" role="gridcell" data-square="b8" aria-label="B8, black knight">♞</div>
+            <div class="square light" role="gridcell" data-square="c8" aria-label="C8, black bishop">♝</div>
+            <div class="square dark" role="gridcell" data-square="d8" aria-label="D8, black queen">♛</div>
+            <div class="square light" role="gridcell" data-square="e8" aria-label="E8, black king">♚</div>
+            <div class="square dark" role="gridcell" data-square="f8" aria-label="F8, black bishop">♝</div>
+            <div class="square light" role="gridcell" data-square="g8" aria-label="G8, black knight">♞</div>
+            <div class="square dark" role="gridcell" data-square="h8" aria-label="H8, black rook">♜</div>
+          </div>
+          <div class="rank" role="row" aria-label="Rank 7">
+            <div class="square dark" role="gridcell" data-square="a7" aria-label="A7, black pawn">♟</div>
+            <div class="square light" role="gridcell" data-square="b7" aria-label="B7, black pawn">♟</div>
+            <div class="square dark" role="gridcell" data-square="c7" aria-label="C7, black pawn">♟</div>
+            <div class="square light" role="gridcell" data-square="d7" aria-label="D7, black pawn">♟</div>
+            <div class="square dark" role="gridcell" data-square="e7" aria-label="E7, black pawn">♟</div>
+            <div class="square light" role="gridcell" data-square="f7" aria-label="F7, black pawn">♟</div>
+            <div class="square dark" role="gridcell" data-square="g7" aria-label="G7, black pawn">♟</div>
+            <div class="square light" role="gridcell" data-square="h7" aria-label="H7, black pawn">♟</div>
+          </div>
+          <div class="rank" role="row" aria-label="Rank 6">
+            <div class="square light" role="gridcell" data-square="a6" aria-label="A6, empty"></div>
+            <div class="square dark" role="gridcell" data-square="b6" aria-label="B6, empty"></div>
+            <div class="square light" role="gridcell" data-square="c6" aria-label="C6, empty"></div>
+            <div class="square dark" role="gridcell" data-square="d6" aria-label="D6, empty"></div>
+            <div class="square light" role="gridcell" data-square="e6" aria-label="E6, empty"></div>
+            <div class="square dark" role="gridcell" data-square="f6" aria-label="F6, empty"></div>
+            <div class="square light" role="gridcell" data-square="g6" aria-label="G6, empty"></div>
+            <div class="square dark" role="gridcell" data-square="h6" aria-label="H6, empty"></div>
+          </div>
+          <div class="rank" role="row" aria-label="Rank 5">
+            <div class="square dark" role="gridcell" data-square="a5" aria-label="A5, empty"></div>
+            <div class="square light" role="gridcell" data-square="b5" aria-label="B5, empty"></div>
+            <div class="square dark" role="gridcell" data-square="c5" aria-label="C5, empty"></div>
+            <div class="square light" role="gridcell" data-square="d5" aria-label="D5, empty"></div>
+            <div class="square dark" role="gridcell" data-square="e5" aria-label="E5, empty"></div>
+            <div class="square light" role="gridcell" data-square="f5" aria-label="F5, empty"></div>
+            <div class="square dark" role="gridcell" data-square="g5" aria-label="G5, empty"></div>
+            <div class="square light" role="gridcell" data-square="h5" aria-label="H5, empty"></div>
+          </div>
+          <div class="rank" role="row" aria-label="Rank 4">
+            <div class="square light" role="gridcell" data-square="a4" aria-label="A4, empty"></div>
+            <div class="square dark" role="gridcell" data-square="b4" aria-label="B4, empty"></div>
+            <div class="square light" role="gridcell" data-square="c4" aria-label="C4, empty"></div>
+            <div class="square dark" role="gridcell" data-square="d4" aria-label="D4, empty"></div>
+            <div class="square light" role="gridcell" data-square="e4" aria-label="E4, empty"></div>
+            <div class="square dark" role="gridcell" data-square="f4" aria-label="F4, empty"></div>
+            <div class="square light" role="gridcell" data-square="g4" aria-label="G4, empty"></div>
+            <div class="square dark" role="gridcell" data-square="h4" aria-label="H4, empty"></div>
+          </div>
+          <div class="rank" role="row" aria-label="Rank 3">
+            <div class="square dark" role="gridcell" data-square="a3" aria-label="A3, empty"></div>
+            <div class="square light" role="gridcell" data-square="b3" aria-label="B3, empty"></div>
+            <div class="square dark" role="gridcell" data-square="c3" aria-label="C3, empty"></div>
+            <div class="square light" role="gridcell" data-square="d3" aria-label="D3, empty"></div>
+            <div class="square dark" role="gridcell" data-square="e3" aria-label="E3, empty"></div>
+            <div class="square light" role="gridcell" data-square="f3" aria-label="F3, empty"></div>
+            <div class="square dark" role="gridcell" data-square="g3" aria-label="G3, empty"></div>
+            <div class="square light" role="gridcell" data-square="h3" aria-label="H3, empty"></div>
+          </div>
+          <div class="rank" role="row" aria-label="Rank 2">
+            <div class="square light" role="gridcell" data-square="a2" aria-label="A2, white pawn">♙</div>
+            <div class="square dark" role="gridcell" data-square="b2" aria-label="B2, white pawn">♙</div>
+            <div class="square light" role="gridcell" data-square="c2" aria-label="C2, white pawn">♙</div>
+            <div class="square dark" role="gridcell" data-square="d2" aria-label="D2, white pawn">♙</div>
+            <div class="square light" role="gridcell" data-square="e2" aria-label="E2, white pawn">♙</div>
+            <div class="square dark" role="gridcell" data-square="f2" aria-label="F2, white pawn">♙</div>
+            <div class="square light" role="gridcell" data-square="g2" aria-label="G2, white pawn">♙</div>
+            <div class="square dark" role="gridcell" data-square="h2" aria-label="H2, white pawn">♙</div>
+          </div>
+          <div class="rank" role="row" aria-label="Rank 1">
+            <div class="square dark" role="gridcell" data-square="a1" aria-label="A1, white rook">♖</div>
+            <div class="square light" role="gridcell" data-square="b1" aria-label="B1, white knight">♘</div>
+            <div class="square dark" role="gridcell" data-square="c1" aria-label="C1, white bishop">♗</div>
+            <div class="square light" role="gridcell" data-square="d1" aria-label="D1, white queen">♕</div>
+            <div class="square dark" role="gridcell" data-square="e1" aria-label="E1, white king">♔</div>
+            <div class="square light" role="gridcell" data-square="f1" aria-label="F1, white bishop">♗</div>
+            <div class="square dark" role="gridcell" data-square="g1" aria-label="G1, white knight">♘</div>
+            <div class="square light" role="gridcell" data-square="h1" aria-label="H1, white rook">♖</div>
+          </div>
+        </div>
+      </div>
+      <div class="file-labels" aria-hidden="true">
+        <span></span><span>A</span><span>B</span><span>C</span><span>D</span>
+        <span>E</span><span>F</span><span>G</span><span>H</span>
+      </div>
+    </main>
+  </body>
+</html>
