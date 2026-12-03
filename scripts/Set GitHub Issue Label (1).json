@@ -1,0 +1,166 @@
+{
+  "name": "Set GitHub Issue Label",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "issueNumber",
+              "type": "number"
+            },
+            {
+              "name": "label"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -176,
+        112
+      ],
+      "id": "3e7552ee-d05e-4a41-8055-d3c9fd326b27",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "jsCode": "const issueNumber = Number($json.issueNumber);\nconst label = String($json.label ?? '').trim();\n\nif (!Number.isInteger(issueNumber) || issueNumber < 1) {\n  throw new Error('Invalid GitHub issue number');\n}\n\nif (!label) {\n  throw new Error('Label cannot be empty');\n}\n\nreturn [{\n  json: {\n    owner: 'nikholt1',\n    repo: 'Anything-Factory',\n    issueNumber,\n    label\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        64,
+        112
+      ],
+      "id": "6a047cce-e9bd-4c31-ba54-74ab6b512d87",
+      "name": "Prepare Request"
+    },
+    {
+      "parameters": {
+        "method": "DELETE",
+        "url": "={{ 'https://api.github.com/repos/' + $json.owner + '/' + $json.repo + '/issues/' + $json.issueNumber + '/labels' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer "
+            },
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        320,
+        112
+      ],
+      "id": "c1da6ea6-e6d2-4a6e-8dc6-b0480d9e3ca4",
+      "name": "Remove All GitHub Labels"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.github.com/repos/' + $('Prepare Request').first().json.owner + '/' + $('Prepare Request').first().json.repo + '/issues/' + $('Prepare Request').first().json.issueNumber + '/labels' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer "
+            },
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { labels: [$('Prepare Request').first().json.label] } }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        576,
+        112
+      ],
+      "id": "daf4f6c3-b468-49d1-b57c-6619fb268692",
+      "name": "Add GitHub Label"
+    }
+  ],
+  "pinData": {
+    "When Executed by Another Workflow": [
+      {
+        "json": {
+          "issueNumber": 5,
+          "label": "Done"
+        }
+      }
+    ]
+  },
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Prepare Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Request": {
+      "main": [
+        [
+          {
+            "node": "Remove All GitHub Labels",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Remove All GitHub Labels": {
+      "main": [
+        [
+          {
+            "node": "Add GitHub Label",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true
+  },
+  "versionId": "e0ebe3a1-85b4-4721-a74e-b24d57bbc2bb",
+  "meta": {
+    "instanceId": "35c60d0bd9d300bf9d32faece1d91cc4f5f64c2d2396e1ddd020e23540819120"
+  },
+  "nodeGroups": [],
+  "id": "NCUAYZBLojopyHJA",
+  "tags": []
+}

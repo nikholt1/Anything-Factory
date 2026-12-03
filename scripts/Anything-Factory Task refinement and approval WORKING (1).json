@@ -1,0 +1,637 @@
+{
+  "name": "Anything-Factory Task refinement and approval WORKING",
+  "nodes": [
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.github.com/graphql",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer "
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "{\"query\": \"query { user(login: \\\"nikholt1\\\") { projectV2(number: 8) { items(first: 100) { nodes { id content { __typename ... on Issue { title body number url labels(first: 30) { nodes { name } } repository { nameWithOwner } } } fieldValues(first: 30) { nodes { __typename ... on ProjectV2ItemFieldSingleSelectValue { name field { ... on ProjectV2FieldCommon { name } } } ... on ProjectV2ItemFieldNumberValue { number field { ... on ProjectV2FieldCommon { name } } } } } } } } } }\"}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "374a4d96-55ab-4056-b37e-1828a7bd3d3e",
+      "name": "Fetch Project 8",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -464,
+        64
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const project = $json.data?.user?.projectV2;\nif (!project) return [];\n\nreturn (project.items?.nodes ?? [])\n    .filter(item => {\n        const content = item.content;\n        const fields = item.fieldValues?.nodes ?? [];\n        const labels = content?.labels?.nodes ?? [];\n\n        return (\n            content?.__typename === \"Issue\" &&\n            content?.repository?.nameWithOwner === \"nikholt1/Anything-Factory\" &&\n            fields.some(field =>\n                field.field?.name === \"Status\" && field.name === \"Ready\"\n            ) &&\n            labels.some(label => label.name === \"New\")\n        );\n    })\n    .map(item => {\n        const content = item.content;\n        const [owner, repo] = content.repository.nameWithOwner.split(\"/\");\n        const priorityField = (item.fieldValues?.nodes ?? []).find(\n            field => field.field?.name === \"Priority\"\n        );\n\n        const task = {\n            task_id: item.id,\n            issue_number: Number(content.number),\n            owner,\n            repo,\n            repository: content.repository.nameWithOwner,\n            title: content.title,\n            description: content.body || content.title,\n            priority: Number(priorityField?.number ?? priorityField?.name ?? 5),\n            idempotency_key: `project8:${item.id}`\n        };\n\n        return {\n            json: {\n                ...task,\n                input: [\n                    `Task ID: ${task.task_id}`,\n                    `Issue Number: ${task.issue_number}`,\n                    `Repository: ${task.repository}`,\n                    `Priority: ${task.priority}`,\n                    `Idempotency Key: ${task.idempotency_key}`,\n                    `Description:\\n${task.description}`\n                ].join(\"\\n\\n\")\n            }\n        };\n    })\n    .sort((a, b) => b.json.priority - a.json.priority);"
+      },
+      "id": "0de79bc5-66e9-4922-b07c-5620c79ee80a",
+      "name": "Filter Ready + new; sort priority",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -240,
+        64
+      ]
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "05c8362f-8032-493c-a190-ed7d1a3bc934",
+      "name": "Loop tasks",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        -32,
+        64
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const task = $(\"Loop tasks\").item.json;\n\nconst refined =\n    $json.text ??\n    $json.choices?.[0]?.message?.content ??\n    $json.message?.content;\n\nif (!refined) {\n    throw new Error(\"AI Agent did not return a rewritten description.\");\n}\n\nreturn {\n    json: {\n        ...task,\n        refined_description: refined\n    }\n};"
+      },
+      "id": "31e801c0-b2ff-4152-a3c4-70dc937c3231",
+      "name": "Prepare review",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        928,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "expression",
+        "output": "={{ $json.Approval === \"Approve\" ? 0 : 1 }}"
+      },
+      "id": "1fec15c4-e4cd-45b6-9341-32b9e31e54a1",
+      "name": "Decision",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [
+        1680,
+        48
+      ],
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const previous = $(\"Prepare review\").item.json;\n\nconst feedback = $json.Feedback?.trim();\n\nif (!feedback) {\n    throw new Error(\"Please provide feedback when choosing Rewrite.\");\n}\n\nconst input = [\n    \"Revise the following GitHub task description.\",\n    \"\",\n    `Original task:\\n${previous.description}`,\n    \"\",\n    `Previous rewritten description:\\n${previous.refined_description}`,\n    \"\",\n    `Human feedback:\\n${feedback}`,\n    \"\",\n    \"Address the feedback while preserving the original task intent.\",\n    \"Do not invent new requirements.\",\n    \"Return only the revised task description.\"\n].join(\"\\n\");\n\nreturn {\n    json: {\n        ...previous,\n        feedback,\n        input\n    }\n};"
+      },
+      "id": "2ee39359-dd69-4f43-8ba5-8f246d750493",
+      "name": "Prepare rewrite feedback",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1904,
+        48
+      ],
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "return {json:{skip:true,issue_number:$json.issue_number,repository:$json.repository}};"
+      },
+      "id": "c65257b5-fdc7-488a-864b-c735b880d6ac",
+      "name": "Skipped",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1904,
+        240
+      ],
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "agentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "2wUNmqkfPPQkv4DN",
+          "cachedResultName": "AF Ollama test"
+        },
+        "message": "={{ $json.description }}",
+        "advanced": {}
+      },
+      "type": "n8n-nodes-base.messageAnAgent",
+      "typeVersion": 3.1,
+      "position": [
+        512,
+        80
+      ],
+      "id": "e75476d4-b99d-4043-8963-9ba8738f9429",
+      "name": "Message an Agent"
+    },
+    {
+      "parameters": {
+        "resume": "form",
+        "formTitle": "Approval",
+        "formDescription": "={{ $json.refined_description }}",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Approval",
+              "fieldType": "dropdown",
+              "defaultValue": "Approve",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Approve"
+                  },
+                  {
+                    "option": "Decline"
+                  }
+                ]
+              }
+            },
+            {
+              "fieldLabel": "Feedback",
+              "placeholder": "Write your feedback if you decline",
+              "defaultValue": "User did not provide any feedback"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1312,
+        80
+      ],
+      "id": "ef0089d6-9507-4aea-a693-2b4502e20cf0",
+      "name": "Wait",
+      "webhookId": "ff4ce1e9-922b-4b46-9c49-45fd21635b04",
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "NCUAYZBLojopyHJA",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/NCUAYZBLojopyHJA",
+          "cachedResultName": "Set GitHub Issue Label"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "issueNumber": "={{ $('Loop tasks').item.json.issue_number }}",
+            "label": "Ready for approval"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "issueNumber",
+              "displayName": "issueNumber",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            },
+            {
+              "id": "label",
+              "displayName": "label",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1888,
+        -288
+      ],
+      "id": "91227985-6e51-4a4a-99e3-934c14dc974c",
+      "name": "Set In Approved",
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ 'https://api.github.com/repos/nikholt1/Anything-Factory/issues/' + $('Prepare review').item.json.issue_number }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer "
+            },
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {\n  \"body\": $('Prepare review').item.json.refined_description\n} }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2096,
+        -288
+      ],
+      "id": "890e79ba-056c-4564-a3e8-5e05bc97206b",
+      "name": "Update GitHub Issue Description",
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "NCUAYZBLojopyHJA",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/NCUAYZBLojopyHJA",
+          "cachedResultName": "Set GitHub Issue Label"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "issueNumber": "={{ $('Loop tasks').item.json.issue_number }}",
+            "label": "Refining"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "issueNumber",
+              "displayName": "issueNumber",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            },
+            {
+              "id": "label",
+              "displayName": "label",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        224,
+        80
+      ],
+      "id": "9060871c-b12c-40da-aae7-a740a5ba81f8",
+      "name": "Label refining"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "NCUAYZBLojopyHJA",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/NCUAYZBLojopyHJA",
+          "cachedResultName": "Set GitHub Issue Label"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "issueNumber": "={{ $('Loop tasks').item.json.issue_number }}",
+            "label": "Ready for approval"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "issueNumber",
+              "displayName": "issueNumber",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            },
+            {
+              "id": "label",
+              "displayName": "label",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1088,
+        80
+      ],
+      "id": "ff5345cc-1102-4287-b9aa-4c9c88c6a63e",
+      "name": "Label refining1"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "seconds",
+              "secondsInterval": 59
+            }
+          ]
+        }
+      },
+      "id": "f08e563f-9e4f-4154-a5bf-bc1a20b41641",
+      "name": "Any new ideas?",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        -688,
+        64
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ 'https://api.github.com/repos/nikholt1/Anything-Factory/issues/' + $('Prepare review').item.json.issue_number }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer "
+            },
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {\n  \"body\": $('Prepare review').item.json.refined_description\n} }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1216,
+        256
+      ],
+      "id": "dbd28ab3-3329-4618-8806-fb4d39ed22a6",
+      "name": "Update GitHub Issue Description1"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Fetch Project 8": {
+      "main": [
+        [
+          {
+            "node": "Filter Ready + new; sort priority",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Ready + new; sort priority": {
+      "main": [
+        [
+          {
+            "node": "Loop tasks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop tasks": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Label refining",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare review": {
+      "main": [
+        [
+          {
+            "node": "Label refining1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decision": {
+      "main": [
+        [
+          {
+            "node": "Set In Approved",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Loop tasks",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare rewrite feedback",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Skipped",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare rewrite feedback": {
+      "main": [
+        [
+          {
+            "node": "Message an Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Skipped": {
+      "main": [
+        [
+          {
+            "node": "Loop tasks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message an Agent": {
+      "main": [
+        [
+          {
+            "node": "Prepare review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait": {
+      "main": [
+        [
+          {
+            "node": "Decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set In Approved": {
+      "main": [
+        [
+          {
+            "node": "Update GitHub Issue Description",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update GitHub Issue Description": {
+      "main": [
+        [
+          {
+            "node": "Loop tasks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Label refining": {
+      "main": [
+        [
+          {
+            "node": "Message an Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Label refining1": {
+      "main": [
+        [
+          {
+            "node": "Wait",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Update GitHub Issue Description1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any new ideas?": {
+      "main": [
+        [
+          {
+            "node": "Fetch Project 8",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true
+  },
+  "versionId": "34f78b53-c42c-4f98-981e-8499672c175b",
+  "meta": {
+    "instanceId": "35c60d0bd9d300bf9d32faece1d91cc4f5f64c2d2396e1ddd020e23540819120"
+  },
+  "nodeGroups": [],
+  "id": "fZP9dH3U0sYLO28i",
+  "tags": []
+}
