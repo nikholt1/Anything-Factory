@@ -477,21 +477,9 @@ def start_agent(task):
             }
         ],
 
-        # Remote MCP server exposed by this runner.
-        # Your Agent bridge must forward this tool configuration to Copilot,
-        # or Copilot must already have runnerMCP configured.
-        "tools": [
-            {
-                "type": "mcp",
-                "server_label": "anything_factory_runner",
-                "server_url": RUNNER_MCP_URL,
-                "require_approval": "never"
-            }
-        ],
-
         "metadata": {
             "task_id": task["task_id"],
-            "issue_number": str(task["issue_number"]),
+            "issue_number": task["issue_number"],
             "repo_path": task["repo_path"],
             "branch": task["branch"]
         }
