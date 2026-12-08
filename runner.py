@@ -1,6 +1,4 @@
 
-import os
-import json
 import time
 import uuid
 import logging
@@ -28,21 +26,17 @@ MODEL = "local-agent"
 
 COPILOT_PATH = r"C:\nvm4w\nodejs\copilot.cmd"
 
-# Copilot must have this MCP server configured.
 RUNNER_MCP_URL = "http://127.0.0.1:4330/mcp"
-
-STATE_FILE = Path(__file__).with_name("runner_state.json")
 
 POLL_INTERVAL = 1
 MAX_RUNTIME = 30 * 60
 
-# The runner pushes completed branches, but never creates PRs.
 PUSH_BRANCH_ON_DONE = True
 
-# Refuse to start if the repository has uncommitted changes.
+# Never automatically stash or discard user changes.
 ALLOW_DIRTY_REPOSITORY = False
 
-BASE_BRANCH = None  # Set to "main" or "master" if automatic detection fails.
+BASE_BRANCH = None  # Set to "main" or "master" if necessary.
 
 
 # ============================================================
@@ -60,7 +54,7 @@ app = Flask(__name__)
 
 
 # ============================================================
-# GLOBAL STATE
+# GLOBAL STATE - MEMORY ONLY
 # ============================================================
 
 state_lock = threading.RLock()
@@ -75,64 +69,46 @@ def now():
 
 
 def save_state():
-    with state_lock:
-        STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    """
+    State is stored exclusively in memory.
 
-        temp_file = STATE_FILE.with_suffix(".tmp")
-
-        temp_file.write_text(
-            json.dumps(
-                {
-                    "updated_at": now(),
-                    "tasks": tasks
-                },
-                indent=2,
-                ensure_ascii=False
-            ),
-            encoding="utf-8"
-        )
-
-        os.replace(temp_file, STATE_FILE)
+    This function intentionally does not write files.
+    Existing calls to save_state() can remain unchanged.
+    """
+    return
 
 
 def load_state():
-    global tasks
+    """
+    Every Runner startup begins with an empty state.
+    No previous task history is restored.
+    """
+    global tasks, active_task_id
 
-    if not STATE_FILE.exists():
-        return
+    with state_lock:
+        tasks = {}
+        active_task_id = None
 
-    try:
-        data = json.loads(STATE_FILE.read_text(encoding="utf-8"))
-        tasks = data.get("tasks", {})
-
-        # A runner restart cannot safely resume an old Copilot process.
-        for task in tasks.values():
-            if task.get("status") in (
-                "queued",
-                "preparing",
-                "building"
-            ):
-                task["status"] = "stuck"
-                task["result"] = (
-                    "Runner restarted while the task was active. "
-                    "Inspect the branch before retrying."
-                )
-                task["error"] = "Runner restarted."
-                task["finished_at"] = now()
-
-        save_state()
-
-    except Exception:
-        log.exception("Could not load runner state.")
+    log.info("Initialized empty in-memory runtime state.")
 
 
 def update_task(task_id, **changes):
     with state_lock:
-        task = tasks[task_id]
+        task = tasks.get(task_id)
+
+        if not task:
+            raise RuntimeError(f"Unknown task: {task_id}")
+
         task.update(changes)
         task["updated_at"] = now()
-        save_state()
+
         return dict(task)
+
+
+def get_task_copy(task_id):
+    with state_lock:
+        task = tasks.get(task_id)
+        return dict(task) if task else None
 
 
 def get_active_task():
@@ -141,7 +117,6 @@ def get_active_task():
             return None
 
         task = tasks.get(active_task_id)
-
         return dict(task) if task else None
 
 
@@ -156,7 +131,10 @@ def public_task(task):
 # ============================================================
 
 def execute(command, cwd, timeout=120, check=True):
-    log.info("COMMAND: %s", subprocess.list2cmdline(command))
+    log.info(
+        "COMMAND: %s",
+        subprocess.list2cmdline(command)
+    )
 
     result = subprocess.run(
         command,
@@ -262,6 +240,7 @@ def prepare_branch(repo_path, issue_number):
 
     repo = Path(root_result.stdout.strip()).resolve()
 
+    # Verify repository cleanliness before changing branches.
     status = git(
         repo,
         "status",
@@ -272,7 +251,8 @@ def prepare_branch(repo_path, issue_number):
         raise RuntimeError(
             "Repository has uncommitted changes. "
             "Commit or clean them before starting the runner. "
-            "The runner will not stash or discard user changes."
+            "The runner will not stash or discard user changes.\n"
+            f"Git status:\n{status.stdout}"
         )
 
     branch = f"issue-{issue_number}"
@@ -343,7 +323,16 @@ def prepare_branch(repo_path, issue_number):
             f"Expected branch {branch}, but current branch is {current}"
         )
 
-    return str(repo), branch
+    baseline = git(
+        repo,
+        "rev-parse",
+        "HEAD"
+    ).stdout.strip()
+
+    log.info("BRANCH READY: %s", branch)
+    log.info("BASELINE COMMIT: %s", baseline)
+
+    return str(repo), branch, baseline
 
 
 # ============================================================
@@ -362,7 +351,7 @@ MCP_TOOLS = [
             "properties": {
                 "summary": {
                     "type": "string",
-                    "description": "Summary of the changes and tests."
+                    "description": "Summary of changes and tests."
                 }
             },
             "required": ["summary"],
@@ -373,7 +362,7 @@ MCP_TOOLS = [
         "name": "Ask_Question",
         "description": (
             "Ask the human for clarification instead of guessing. "
-            "The agent should stop after calling this tool."
+            "The agent must stop after calling this tool."
         ),
         "inputSchema": {
             "type": "object",
@@ -413,9 +402,8 @@ TASK SPECIFICATION:
 
 MANDATORY INSTRUCTIONS:
 
-1. Read the repository instructions before making changes.
-   Look for agent/agent.md, AGENTS.md, README files and other relevant
-   project instructions.
+1. Read the complete contents of agent/agent.md before coding.
+   If it does not exist or cannot be read, stop and report an error.
 
 2. Work only inside the specified repository.
 
@@ -432,30 +420,24 @@ MANDATORY INSTRUCTIONS:
 
 8. Do NOT merge anything.
 
-9. Do NOT push anything. The runner handles pushing after completion.
+9. Do NOT push anything. The Runner handles pushing after completion.
 
 10. Never force-push or delete branches.
 
 11. Never modify another repository.
 
-12. If you need clarification, call the MCP tool:
-    Ask_Question
-
+12. If you need clarification, call Ask_Question.
     Ask one clear question and then stop.
 
-13. When the task is implemented and your checks are complete,
-    call the MCP tool:
-    Done
-
-    Include a concise summary of what you changed and which tests
-    you ran.
+13. When the task is implemented and checks are complete,
+    call Done with a concise summary of changes and tests.
 
 14. Do not claim completion without actually implementing the task.
 
 15. Use only the Anything Factory Runner MCP tools for reporting
     completion or asking questions.
 
-The runner monitors your execution and will stop you after 30 minutes.
+The Runner monitors execution and will stop you after 30 minutes.
 """
 
 
@@ -468,7 +450,6 @@ def start_agent(task):
 
     payload = {
         "model": MODEL,
-
         "input": [
             {
                 "type": "message",
@@ -476,7 +457,6 @@ def start_agent(task):
                 "content": prompt
             }
         ],
-
         "metadata": {
             "task_id": task["task_id"],
             "issue_number": task["issue_number"],
@@ -489,6 +469,8 @@ def start_agent(task):
         "Authorization": f"Bearer {API_KEY}",
         "Content-Type": "application/json"
     }
+
+    log.info("AGENT REQUEST PAYLOAD:\n%s", payload)
 
     response = requests.post(
         AGENT_RESPONSES,
@@ -508,6 +490,13 @@ def start_agent(task):
         raise RuntimeError(
             f"Agent did not return a response ID: {data}"
         )
+
+    log.info(
+        "Agent accepted task: response_id=%s status=%s metadata=%s",
+        data["id"],
+        data.get("status"),
+        data.get("metadata")
+    )
 
     return data
 
@@ -588,8 +577,22 @@ def push_branch(repo_path, branch):
     remotes = git(repo, "remote", check=False)
 
     if "origin" not in remotes.stdout.split():
-        return "No origin remote configured. Branch remains local."
+        raise RuntimeError("No origin remote configured.")
 
+    # Verify we are still on the assigned branch.
+    current = git(
+        repo,
+        "branch",
+        "--show-current"
+    ).stdout.strip()
+
+    if current != branch:
+        raise RuntimeError(
+            f"Refusing to push: expected branch {branch}, "
+            f"but current branch is {current}."
+        )
+
+    # Never force-push.
     git(
         repo,
         "push",
@@ -613,7 +616,10 @@ def task_worker(task_id):
     response_id = None
 
     try:
-        task = tasks[task_id]
+        task = get_task_copy(task_id)
+
+        if not task:
+            raise RuntimeError("Task disappeared from runtime state.")
 
         update_task(
             task_id,
@@ -622,7 +628,7 @@ def task_worker(task_id):
         )
 
         # 1. Prepare repository and branch.
-        repo_path, branch = prepare_branch(
+        repo_path, branch, baseline = prepare_branch(
             task["repo_path"],
             int(task["issue_number"])
         )
@@ -631,12 +637,13 @@ def task_worker(task_id):
             task_id,
             repo_path=repo_path,
             branch=branch,
+            baseline_commit=baseline,
             status="building",
             branch_prepared_at=now()
         )
 
-        # 2. Start the existing Agent API.
-        task = dict(tasks[task_id])
+        # 2. Start Agent.
+        task = get_task_copy(task_id)
 
         log.info("Starting agent for issue #%s", task["issue_number"])
 
@@ -652,12 +659,17 @@ def task_worker(task_id):
             agent_started_at=now()
         )
 
-        # 3. Poll every second.
+        # 3. Poll until the Agent reaches a terminal state.
         while True:
-            current = dict(tasks[task_id])
+            current = get_task_copy(task_id)
 
-            # MCP tool has already reported an outcome.
+            if not current:
+                raise RuntimeError("Task disappeared during execution.")
+
             if current["status"] == "waiting_for_you":
+                if response_id:
+                    cancel_agent(response_id)
+
                 update_task(
                     task_id,
                     agent_status="question_asked",
@@ -673,7 +685,7 @@ def task_worker(task_id):
 
             elapsed = time.monotonic() - agent_started
 
-            # 4. Enforce the 30-minute limit.
+            # 4. Enforce timeout.
             if elapsed >= MAX_RUNTIME:
                 update_task(
                     task_id,
@@ -687,16 +699,18 @@ def task_worker(task_id):
                 cancel_agent(response_id)
                 return
 
-            # 5. Poll the Agent API.
+            # 5. Poll Agent.
             try:
                 data = get_agent_status(response_id)
 
             except Exception as exc:
                 log.warning("Agent polling failed: %s", exc)
+
                 update_task(
                     task_id,
                     last_poll_error=str(exc)
                 )
+
                 time.sleep(POLL_INTERVAL)
                 continue
 
@@ -713,10 +727,11 @@ def task_worker(task_id):
                 last_poll_at=now()
             )
 
-            current = dict(tasks[task_id])
+            current = get_task_copy(task_id)
 
-            # The MCP Done tool records done_requested.
+            # 6. Handle Done request.
             if current["status"] == "done_requested":
+
                 if agent_status in (
                     "completed",
                     "complete",
@@ -732,12 +747,24 @@ def task_worker(task_id):
                         status="done",
                         result=current.get("result"),
                         push_result=push_result,
+                        pushed=True,
                         finished_at=now(),
                         runtime_seconds=round(elapsed, 2)
                     )
+
+                    log.info(
+                        "TASK COMPLETED AND PUSHED: %s",
+                        task_id
+                    )
+
                     return
 
-                if agent_status in ("failed", "error", "cancelled", "canceled"):
+                if agent_status in (
+                    "failed",
+                    "error",
+                    "cancelled",
+                    "canceled"
+                ):
                     update_task(
                         task_id,
                         status="stuck",
@@ -747,8 +774,7 @@ def task_worker(task_id):
                     )
                     return
 
-            # If the agent stopped without calling either MCP tool,
-            # do not trust a textual claim that it finished.
+            # 7. Agent exited without reporting through MCP.
             elif agent_status in (
                 "completed",
                 "complete",
@@ -758,10 +784,9 @@ def task_worker(task_id):
                     task_id,
                     status="stuck",
                     result=(
-                        "Agent exited without calling Done or Ask_Question. "
-                        "Human inspection is required."
+                        "Agent exited without calling Done or "
+                        "Ask_Question. Human inspection is required."
                     ),
-                    agent_output=agent_output[-20000:],
                     finished_at=now(),
                     runtime_seconds=round(elapsed, 2)
                 )
@@ -794,13 +819,16 @@ def task_worker(task_id):
     except Exception as exc:
         log.exception("Task %s failed", task_id)
 
-        update_task(
-            task_id,
-            status="stuck",
-            result="Runner failed while preparing or monitoring the task.",
-            error=str(exc),
-            finished_at=now()
-        )
+        try:
+            update_task(
+                task_id,
+                status="stuck",
+                result="Runner failed while preparing or monitoring the task.",
+                error=str(exc),
+                finished_at=now()
+            )
+        except Exception:
+            log.exception("Could not update failed task state.")
 
     finally:
         global_task_release(task_id)
@@ -813,8 +841,6 @@ def global_task_release(task_id):
         if active_task_id == task_id:
             active_task_id = None
 
-        save_state()
-
     if task_lock.locked():
         task_lock.release()
 
@@ -825,13 +851,17 @@ def global_task_release(task_id):
 
 @app.get("/health")
 def health():
+    with state_lock:
+        active = active_task_id
+
     return jsonify({
         "ok": True,
         "service": "anything_factory_runner",
         "agent_api": AGENT_API,
         "model": MODEL,
-        "active_task_id": active_task_id,
-        "mcp_url": RUNNER_MCP_URL
+        "active_task_id": active,
+        "mcp_url": RUNNER_MCP_URL,
+        "state_storage": "memory"
     })
 
 
@@ -877,7 +907,7 @@ def create_task():
             "error": "Task cannot be empty."
         }), 400
 
-    # Prevent duplicate starts if n8n repeats its request.
+    # Prevent duplicate requests.
     with state_lock:
         if idempotency_key:
             for existing in tasks.values():
@@ -897,12 +927,13 @@ def create_task():
         }), 409
 
     task_id = str(uuid.uuid4())
+    branch = f"issue-{issue_number}"
 
     task = {
         "task_id": task_id,
         "issue_number": issue_number,
         "repo_path": str(repo_path),
-        "branch": f"issue-{issue_number}",
+        "branch": branch,
         "prompt": prompt,
         "idempotency_key": (
             str(idempotency_key) if idempotency_key else None
@@ -923,22 +954,30 @@ def create_task():
     with state_lock:
         tasks[task_id] = task
         active_task_id = task_id
-        save_state()
 
-    thread = threading.Thread(
-        target=task_worker,
-        args=(task_id,),
-        name=f"runner-task-{issue_number}",
-        daemon=True
-    )
+    try:
+        thread = threading.Thread(
+            target=task_worker,
+            args=(task_id,),
+            name=f"runner-task-{issue_number}",
+            daemon=True
+        )
 
-    thread.start()
+        thread.start()
+
+    except Exception:
+        with state_lock:
+            tasks.pop(task_id, None)
+            active_task_id = None
+
+        task_lock.release()
+        raise
 
     return jsonify({
         "accepted": True,
         "task_id": task_id,
         "status": "queued",
-        "branch": f"issue-{issue_number}",
+        "branch": branch,
         "message": "Task accepted. Runner is starting the agent."
     }), 202
 
@@ -1067,6 +1106,16 @@ def handle_mcp(message):
                     True
                 )
 
+            elif active["status"] in (
+                "waiting_for_you",
+                "done",
+                "stuck"
+            ):
+                result = mcp_text(
+                    f"Task is already in state {active['status']}.",
+                    True
+                )
+
             else:
                 update_task(
                     active["task_id"],
@@ -1082,8 +1131,7 @@ def handle_mcp(message):
                 )
 
                 result = mcp_text(
-                    "Done received. The runner has stored your summary. "
-                    "Stop working now."
+                    "Done received. Summary stored. Stop working now."
                 )
 
         elif name == "Ask_Question":
@@ -1094,6 +1142,16 @@ def handle_mcp(message):
             if not question:
                 result = mcp_text(
                     "The question argument is required.",
+                    True
+                )
+
+            elif active["status"] in (
+                "waiting_for_you",
+                "done",
+                "stuck"
+            ):
+                result = mcp_text(
+                    f"Task is already in state {active['status']}.",
                     True
                 )
 
@@ -1113,7 +1171,7 @@ def handle_mcp(message):
 
                 result = mcp_text(
                     "Question stored. Stop working now. "
-                    "The runner will report it to n8n."
+                    "The Runner will report it to n8n."
                 )
 
         else:
@@ -1186,7 +1244,7 @@ if __name__ == "__main__":
     log.info("Agent API: %s", AGENT_API)
     log.info("Model: %s", MODEL)
     log.info("Copilot: %s", COPILOT_PATH)
-    log.info("State file: %s", STATE_FILE)
+    log.info("State storage: In-memory runtime")
 
     app.run(
         host=RUNNER_HOST,
