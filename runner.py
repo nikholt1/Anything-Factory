@@ -1,965 +1,1208 @@
-"""
-Anything Factory task runner.
 
-- Accepts tasks over HTTP.
-- Creates/switches to a task branch.
-- Calls the configured OpenAI-compatible agent connector at /v1/responses.
-- Polls Git for a push to the task branch.
-- Exposes an MCP server with Ask_Developer.
-- Prints detailed, timestamped logs for incoming requests, task lifecycle,
-  Git operations, agent requests/responses, and MCP calls.
-
-Install:
-    py -m pip install flask requests
-
-Run (PowerShell):
-    $env:RUNNER_API_KEY = "local"
-    $env:AGENT_BASE_URL = "http://127.0.0.1:4322"
-    py runner.py
-
-Submit:
-    POST http://127.0.0.1:4330/tasks
-    Authorization: Bearer local
-    Content-Type: application/json
-    {
-      "issue_number": 42,
-      "task": "Implement the issue ...",
-      "repo_path": "D:\\path\\to\\repo"
-    }
-
-Status:
-    GET http://127.0.0.1:4330/status
-    GET http://127.0.0.1:4330/status/<task_id>
-
-NOTE:
-This runner exposes Ask_Developer at http://127.0.0.1:4330/mcp.
-The agent process calling /v1/responses must itself have access to that MCP
-server (or the request must provide compatible function tools). Adding the
-MCP server to a separate Copilot CLI installation does not automatically
-make it available to an unrelated /v1/responses connector.
-"""
-
-from __future__ import annotations
-
-import json
-import logging
 import os
-import re
-import threading
+import json
 import time
 import uuid
+import logging
+import threading
 import subprocess
-from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Optional
+from datetime import datetime, timezone
 
 import requests
-from flask import Flask, jsonify, request, Response
+from flask import Flask, request, jsonify
 
 
-# ---------------------------------------------------------------------------
-# Configuration
-# ---------------------------------------------------------------------------
+# ============================================================
+# CONFIGURATION
+# ============================================================
 
-HOST = os.getenv("RUNNER_HOST", "0.0.0.0")
-PORT = int(os.getenv("RUNNER_PORT", "4330"))
+RUNNER_HOST = "127.0.0.1"
+RUNNER_PORT = 4330
 
-RUNNER_API_KEY = os.getenv("RUNNER_API_KEY", "local")
-AGENT_BASE_URL = os.getenv("AGENT_BASE_URL", "http://127.0.0.1:4322").rstrip("/")
-AGENT_API_KEY = os.getenv("AGENT_API_KEY", "local")
-AGENT_MODEL = os.getenv("AGENT_MODEL", "local-agent")
+AGENT_API = "http://127.0.0.1:4322"
+AGENT_RESPONSES = f"{AGENT_API}/v1/responses"
 
-DEFAULT_REPO = os.getenv("RUNNER_REPO", "").strip()
-DEFAULT_BRANCH_PREFIX = os.getenv("RUNNER_BRANCH_PREFIX", "")
-AGENT_TIMEOUT_SECONDS = int(os.getenv("AGENT_TIMEOUT_SECONDS", "1800"))
-STUCK_AFTER_SECONDS = int(os.getenv("STUCK_AFTER_SECONDS", "1800"))
-GIT_POLL_SECONDS = float(os.getenv("GIT_POLL_SECONDS", "2"))
-HTTP_TIMEOUT_SECONDS = int(os.getenv("RUNNER_HTTP_TIMEOUT", "60"))
+API_KEY = "local"
+MODEL = "local-agent"
 
-# Optional webhook for agent tools other than Ask_Developer.
-N8N_TOOL_WEBHOOK = os.getenv("N8N_TOOL_WEBHOOK", "").strip()
+COPILOT_PATH = r"C:\nvm4w\nodejs\copilot.cmd"
 
-# Set RUNNER_LOG_LEVEL=DEBUG for even more detail.
-LOG_LEVEL = os.getenv("RUNNER_LOG_LEVEL", "INFO").upper()
+# Copilot must have this MCP server configured.
+RUNNER_MCP_URL = "http://127.0.0.1:4330/mcp"
+
+STATE_FILE = Path(__file__).with_name("runner_state.json")
+
+POLL_INTERVAL = 1
+MAX_RUNTIME = 30 * 60
+
+# The runner pushes completed branches, but never creates PRs.
+PUSH_BRANCH_ON_DONE = True
+
+# Refuse to start if the repository has uncommitted changes.
+ALLOW_DIRTY_REPOSITORY = False
+
+BASE_BRANCH = None  # Set to "main" or "master" if automatic detection fails.
 
 
-# ---------------------------------------------------------------------------
-# Logging
-# ---------------------------------------------------------------------------
+# ============================================================
+# LOGGING
+# ============================================================
 
 logging.basicConfig(
-    level=getattr(logging, LOG_LEVEL, logging.INFO),
-    format="%(asctime)s | %(levelname)-8s | %(threadName)s | %(message)s",
-    datefmt="%Y-%m-%d %H:%M:%S",
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)-8s | %(threadName)s | %(message)s"
 )
-log = logging.getLogger("anything-factory-runner")
 
-
-def log_json(label: str, value: Any) -> None:
-    """Pretty-print JSON/data to the runner console."""
-    try:
-        rendered = json.dumps(value, indent=2, ensure_ascii=False, default=str)
-    except Exception:
-        rendered = repr(value)
-    log.info("%s\n%s", label, rendered)
-
-
-def utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat()
-
+log = logging.getLogger("anything_factory_runner")
 
 app = Flask(__name__)
 
-STATE_LOCK = threading.RLock()
-TASKS: dict[str, dict[str, Any]] = {}
-ACTIVE_TASK_ID: Optional[str] = None
+
+# ============================================================
+# GLOBAL STATE
+# ============================================================
+
+state_lock = threading.RLock()
+task_lock = threading.Lock()
+
+tasks = {}
+active_task_id = None
 
 
-# ---------------------------------------------------------------------------
-# HTTP request logging and authentication
-# ---------------------------------------------------------------------------
-
-@app.before_request
-def log_incoming_request():
-    # Do not print authorization headers or other credentials.
-    log.info("HTTP IN  %s %s from %s", request.method, request.path, request.remote_addr)
-
-    if request.is_json:
-        body = request.get_json(silent=True)
-        if body is not None:
-            log_json("HTTP REQUEST BODY:", body)
-    elif request.data:
-        log.info("HTTP REQUEST BODY (non-JSON): %s", request.data[:4000].decode("utf-8", "replace"))
-
-    if request.path == "/health":
-        return None
-
-    supplied = request.headers.get("Authorization", "")
-    if supplied != f"Bearer {RUNNER_API_KEY}":
-        log.warning("HTTP AUTH FAILED for %s %s", request.method, request.path)
-        return jsonify({"error": "Invalid API key"}), 401
+def now():
+    return datetime.now(timezone.utc).isoformat()
 
 
-@app.after_request
-def log_outgoing_response(response):
-    log.info("HTTP OUT %s %s -> %s", request.method, request.path, response.status_code)
-    return response
+def save_state():
+    with state_lock:
+        STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+
+        temp_file = STATE_FILE.with_suffix(".tmp")
+
+        temp_file.write_text(
+            json.dumps(
+                {
+                    "updated_at": now(),
+                    "tasks": tasks
+                },
+                indent=2,
+                ensure_ascii=False
+            ),
+            encoding="utf-8"
+        )
+
+        os.replace(temp_file, STATE_FILE)
 
 
-# ---------------------------------------------------------------------------
-# State helpers
-# ---------------------------------------------------------------------------
+def load_state():
+    global tasks
 
-def update_task(task_id: str, **values: Any) -> None:
-    with STATE_LOCK:
-        task = TASKS.get(task_id)
-        if task is not None:
-            task.update(values)
-            task["updated_at"] = utc_now()
+    if not STATE_FILE.exists():
+        return
+
+    try:
+        data = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+        tasks = data.get("tasks", {})
+
+        # A runner restart cannot safely resume an old Copilot process.
+        for task in tasks.values():
+            if task.get("status") in (
+                "queued",
+                "preparing",
+                "building"
+            ):
+                task["status"] = "stuck"
+                task["result"] = (
+                    "Runner restarted while the task was active. "
+                    "Inspect the branch before retrying."
+                )
+                task["error"] = "Runner restarted."
+                task["finished_at"] = now()
+
+        save_state()
+
+    except Exception:
+        log.exception("Could not load runner state.")
 
 
-def get_task(task_id: str) -> Optional[dict[str, Any]]:
-    with STATE_LOCK:
-        task = TASKS.get(task_id)
+def update_task(task_id, **changes):
+    with state_lock:
+        task = tasks[task_id]
+        task.update(changes)
+        task["updated_at"] = now()
+        save_state()
+        return dict(task)
+
+
+def get_active_task():
+    with state_lock:
+        if active_task_id is None:
+            return None
+
+        task = tasks.get(active_task_id)
+
         return dict(task) if task else None
 
 
-def public_task(task: dict[str, Any]) -> dict[str, Any]:
-    fields = (
-        "task_id", "idempotency_key", "issue_number", "status", "repo_path",
-        "branch", "task", "created_at", "started_at", "updated_at",
-        "finished_at", "elapsed_seconds", "pushed", "push_detected_at",
-        "question", "question_issue_number", "error", "agent_result",
-        "last_checked_at",
-    )
-    return {key: task.get(key) for key in fields if key in task}
+def public_task(task):
+    result = dict(task)
+    result.pop("prompt", None)
+    return result
 
 
-# ---------------------------------------------------------------------------
-# Git helpers
-# ---------------------------------------------------------------------------
+# ============================================================
+# COMMAND EXECUTION
+# ============================================================
 
-def run_command(
-    args: list[str],
-    cwd: str | Path,
-    timeout: int = 120,
-    check: bool = True,
-) -> subprocess.CompletedProcess:
-    log.info("GIT/CMD: %s  (cwd=%s)", subprocess.list2cmdline(args), cwd)
+def execute(command, cwd, timeout=120, check=True):
+    log.info("COMMAND: %s", subprocess.list2cmdline(command))
+
     result = subprocess.run(
-        args,
+        command,
         cwd=str(cwd),
         capture_output=True,
         text=True,
         encoding="utf-8",
         errors="replace",
         timeout=timeout,
-        shell=False,
+        shell=False
     )
 
     if result.stdout.strip():
-        log.info("COMMAND STDOUT:\n%s", result.stdout.strip())
+        log.info("STDOUT:\n%s", result.stdout)
+
     if result.stderr.strip():
-        log.info("COMMAND STDERR:\n%s", result.stderr.strip())
+        log.info("STDERR:\n%s", result.stderr)
 
     if check and result.returncode != 0:
         raise RuntimeError(
-            f"Command failed ({result.returncode}): {' '.join(args)}\n"
-            f"{result.stderr.strip() or result.stdout.strip()}"
+            f"Command failed: {subprocess.list2cmdline(command)}\n"
+            f"{result.stderr}"
         )
+
     return result
 
 
-def git(repo: str, *args: str, timeout: int = 120, check: bool = True):
-    return run_command(["git", *args], repo, timeout=timeout, check=check)
-
-
-def safe_branch_name(issue_number: Any, requested: Any = None) -> str:
-    raw = str(requested).strip() if requested else str(issue_number).strip()
-    if not re.fullmatch(r"[A-Za-z0-9._/-]+", raw):
-        raise ValueError("Invalid branch name.")
-    if raw.startswith("-") or ".." in raw or raw.endswith("/"):
-        raise ValueError("Unsafe branch name.")
-    return f"{DEFAULT_BRANCH_PREFIX}{raw}"
-
-
-def remote_branch_sha(repo: str, branch: str) -> Optional[str]:
-    git(repo, "fetch", "origin", branch, timeout=60, check=False)
-    result = git(
-        repo, "ls-remote", "--heads", "origin", branch,
-        timeout=30, check=False
+def git(repo, *args, timeout=120, check=True):
+    return execute(
+        ["git", *args],
+        cwd=repo,
+        timeout=timeout,
+        check=check
     )
-    if result.returncode != 0 or not result.stdout.strip():
-        return None
-    return result.stdout.split()[0]
 
 
-def local_branch_sha(repo: str, branch: str) -> Optional[str]:
-    result = git(repo, "rev-parse", f"refs/heads/{branch}", check=False)
-    return result.stdout.strip() if result.returncode == 0 else None
+# ============================================================
+# GIT BRANCH PREPARATION
+# ============================================================
 
+def detect_base_branch(repo):
+    if BASE_BRANCH:
+        return BASE_BRANCH
 
-def prepare_branch(repo: str, branch: str) -> None:
-    repo_path = Path(repo).expanduser().resolve()
-    log.info("PREPARING REPOSITORY: %s", repo_path)
+    remote_head = git(
+        repo,
+        "symbolic-ref",
+        "--quiet",
+        "--short",
+        "refs/remotes/origin/HEAD",
+        check=False
+    )
 
-    if not repo_path.is_dir():
-        raise ValueError(f"Repository directory does not exist: {repo_path}")
+    if remote_head.returncode == 0:
+        value = remote_head.stdout.strip()
 
-    inside = git(str(repo_path), "rev-parse", "--show-toplevel")
-    actual_root = Path(inside.stdout.strip()).resolve()
-    if actual_root != repo_path:
-        repo_path = actual_root
-        log.info("Using Git repository root: %s", repo_path)
+        if value.startswith("origin/"):
+            return value.replace("origin/", "", 1)
 
-    status = git(str(repo_path), "status", "--porcelain")
-    if status.stdout.strip():
-        raise RuntimeError(
-            "Working tree is not clean. Commit, stash, or otherwise clean "
-            "the repository before starting a task.\n"
-            + status.stdout.strip()
+    for branch in ("main", "master"):
+        local = git(
+            repo,
+            "show-ref",
+            "--verify",
+            f"refs/heads/{branch}",
+            check=False
         )
 
-    git(str(repo_path), "fetch", "origin", timeout=120, check=False)
-
-    local = git(
-        str(repo_path), "show-ref", "--verify", "--quiet",
-        f"refs/heads/{branch}", check=False
-    )
-    if local.returncode == 0:
-        log.info("Switching to existing local branch: %s", branch)
-        git(str(repo_path), "switch", branch)
-    else:
         remote = git(
-            str(repo_path), "show-ref", "--verify", "--quiet",
-            f"refs/remotes/origin/{branch}", check=False
+            repo,
+            "show-ref",
+            "--verify",
+            f"refs/remotes/origin/{branch}",
+            check=False
         )
-        if remote.returncode == 0:
-            log.info("Tracking existing remote branch: origin/%s", branch)
-            git(str(repo_path), "switch", "--track", "-c", branch, f"origin/{branch}")
+
+        if local.returncode == 0 or remote.returncode == 0:
+            return branch
+
+    current = git(
+        repo,
+        "branch",
+        "--show-current"
+    ).stdout.strip()
+
+    if current:
+        return current
+
+    raise RuntimeError("Could not determine base branch.")
+
+
+def prepare_branch(repo_path, issue_number):
+    repo = Path(repo_path).expanduser().resolve()
+
+    if not repo.exists():
+        raise RuntimeError(f"Repository does not exist: {repo}")
+
+    root_result = git(
+        repo,
+        "rev-parse",
+        "--show-toplevel"
+    )
+
+    repo = Path(root_result.stdout.strip()).resolve()
+
+    status = git(
+        repo,
+        "status",
+        "--porcelain"
+    )
+
+    if status.stdout.strip() and not ALLOW_DIRTY_REPOSITORY:
+        raise RuntimeError(
+            "Repository has uncommitted changes. "
+            "Commit or clean them before starting the runner. "
+            "The runner will not stash or discard user changes."
+        )
+
+    branch = f"issue-{issue_number}"
+
+    remotes = git(repo, "remote", check=False)
+    has_origin = "origin" in remotes.stdout.split()
+
+    if has_origin:
+        git(
+            repo,
+            "fetch",
+            "origin",
+            "--prune",
+            timeout=180,
+            check=False
+        )
+
+    local_branch = git(
+        repo,
+        "show-ref",
+        "--verify",
+        f"refs/heads/{branch}",
+        check=False
+    )
+
+    remote_branch = git(
+        repo,
+        "show-ref",
+        "--verify",
+        f"refs/remotes/origin/{branch}",
+        check=False
+    )
+
+    if local_branch.returncode == 0:
+        log.info("Reusing existing local branch %s", branch)
+        git(repo, "switch", branch)
+
+    elif remote_branch.returncode == 0:
+        log.info("Checking out existing remote branch %s", branch)
+        git(repo, "switch", "-c", branch, f"origin/{branch}")
+
+    else:
+        base = detect_base_branch(repo)
+
+        remote_base = git(
+            repo,
+            "show-ref",
+            "--verify",
+            f"refs/remotes/origin/{base}",
+            check=False
+        )
+
+        if has_origin and remote_base.returncode == 0:
+            git(repo, "switch", "-c", branch, f"origin/{base}")
         else:
-            log.info("Creating new branch: %s", branch)
-            git(str(repo_path), "switch", "-c", branch)
+            git(repo, "switch", "-c", branch, base)
 
-    current = git(str(repo_path), "branch", "--show-current").stdout.strip()
+        log.info("Created branch %s from %s", branch, base)
+
+    current = git(
+        repo,
+        "branch",
+        "--show-current"
+    ).stdout.strip()
+
     if current != branch:
-        raise RuntimeError(f"Expected branch '{branch}', but checked out '{current}'.")
+        raise RuntimeError(
+            f"Expected branch {branch}, but current branch is {current}"
+        )
 
-    log.info("BRANCH READY: %s", branch)
+    return str(repo), branch
 
 
-# ---------------------------------------------------------------------------
-# Agent connector / Responses API
-# ---------------------------------------------------------------------------
+# ============================================================
+# MCP TOOL DEFINITIONS
+# ============================================================
 
-def agent_headers() -> dict[str, str]:
-    return {
-        "Authorization": f"Bearer {AGENT_API_KEY}",
-        "Content-Type": "application/json",
+MCP_TOOLS = [
+    {
+        "name": "Done",
+        "description": (
+            "Report that the assigned task is implemented and relevant "
+            "checks have been performed. Provide a summary."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "summary": {
+                    "type": "string",
+                    "description": "Summary of the changes and tests."
+                }
+            },
+            "required": ["summary"],
+            "additionalProperties": False
+        }
+    },
+    {
+        "name": "Ask_Question",
+        "description": (
+            "Ask the human for clarification instead of guessing. "
+            "The agent should stop after calling this tool."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "question": {
+                    "type": "string",
+                    "description": "The question for the human."
+                }
+            },
+            "required": ["question"],
+            "additionalProperties": False
+        }
     }
+]
 
 
-def make_agent_prompt(task: dict[str, Any]) -> str:
-    return f"""You are an autonomous coding agent working on a Git repository.
+# ============================================================
+# AGENT PROMPT
+# ============================================================
 
-INITIALIZATION – MUST BE COMPLETED FIRST
+def create_agent_prompt(task):
+    return f"""
+You are the coding agent working for Anything Factory.
 
-Before doing anything else:
-1. Read the complete contents of "./agent/agent.md" in the repository.
-2. Follow all instructions defined in that file.
-3. If the file does not exist or cannot be read, stop and report an error.
-4. Do not begin implementation until you have read the instructions.
+ISSUE:
+#{task['issue_number']}
 
-TASK
-{task["task"]}
+REPOSITORY:
+{task['repo_path']}
 
-TASK CONTEXT
-Issue number: {task.get("issue_number")}
-Repository: {task["repo_path"]}
-Branch: {task["branch"]}
+BRANCH:
+{task['branch']}
 
-IMPORTANT:
-- Work only in the repository and branch specified above.
-- Do not switch to or create another branch.
-- Do not force-push.
-- If you need clarification, call the Ask_Developer MCP tool and then stop.
-- Do not claim completion unless your changes have been pushed to the task branch.
+TASK SPECIFICATION:
+{task['prompt']}
+
+
+MANDATORY INSTRUCTIONS:
+
+1. Read the repository instructions before making changes.
+   Look for agent/agent.md, AGENTS.md, README files and other relevant
+   project instructions.
+
+2. Work only inside the specified repository.
+
+3. Work only on the already checked-out branch:
+   {task['branch']}
+
+4. Do not create or switch branches.
+
+5. Implement the requested task.
+
+6. Run relevant tests and checks where practical.
+
+7. Do NOT create a pull request.
+
+8. Do NOT merge anything.
+
+9. Do NOT push anything. The runner handles pushing after completion.
+
+10. Never force-push or delete branches.
+
+11. Never modify another repository.
+
+12. If you need clarification, call the MCP tool:
+    Ask_Question
+
+    Ask one clear question and then stop.
+
+13. When the task is implemented and your checks are complete,
+    call the MCP tool:
+    Done
+
+    Include a concise summary of what you changed and which tests
+    you ran.
+
+14. Do not claim completion without actually implementing the task.
+
+15. Use only the Anything Factory Runner MCP tools for reporting
+    completion or asking questions.
+
+The runner monitors your execution and will stop you after 30 minutes.
 """
 
 
-def execute_agent_tool(
-    tool_name: str,
-    arguments: dict[str, Any],
-    task: dict[str, Any],
-    call_id: Optional[str],
-) -> dict[str, Any]:
-    log.info("AGENT TOOL CALL: %s", tool_name)
-    log_json("TOOL ARGUMENTS:", arguments)
+# ============================================================
+# START AGENT
+# ============================================================
 
-    if tool_name == "Ask_Developer":
-        issue_number = arguments.get("issue_number", task.get("issue_number"))
-        question = str(arguments.get("question", "")).strip()
-        if not question:
-            return {"ok": False, "error": "The question cannot be empty."}
+def start_agent(task):
+    prompt = create_agent_prompt(task)
 
-        update_task(
-            task["task_id"],
-            status="question",
-            question=question,
-            question_issue_number=issue_number,
-            question_created_at=utc_now(),
-        )
-        log.warning("[QUESTION] Issue %s: %s", issue_number, question)
-        return {
-            "ok": True,
-            "stored": True,
-            "message": "Question stored. Stop work and wait for the developer.",
+    payload = {
+        "model": MODEL,
+
+        "input": [
+            {
+                "type": "message",
+                "role": "user",
+                "content": prompt
+            }
+        ],
+
+        # Remote MCP server exposed by this runner.
+        # Your Agent bridge must forward this tool configuration to Copilot,
+        # or Copilot must already have runnerMCP configured.
+        "tools": [
+            {
+                "type": "mcp",
+                "server_label": "anything_factory_runner",
+                "server_url": RUNNER_MCP_URL,
+                "require_approval": "never"
+            }
+        ],
+
+        "metadata": {
+            "task_id": task["task_id"],
+            "issue_number": str(task["issue_number"]),
+            "repo_path": task["repo_path"],
+            "branch": task["branch"]
         }
-
-    if not N8N_TOOL_WEBHOOK:
-        message = f"No n8n tool webhook configured for '{tool_name}'."
-        log.error(message)
-        return {"ok": False, "error": message}
-
-    webhook_payload = {
-        "tool_name": tool_name,
-        "arguments": arguments,
-        "task_id": task["task_id"],
-        "issue_number": task.get("issue_number"),
-        "call_id": call_id,
     }
-    log_json("FORWARDING TOOL CALL TO N8N:", webhook_payload)
+
+    headers = {
+        "Authorization": f"Bearer {API_KEY}",
+        "Content-Type": "application/json"
+    }
 
     response = requests.post(
-        N8N_TOOL_WEBHOOK,
-        json=webhook_payload,
-        headers={"Authorization": f"Bearer {RUNNER_API_KEY}"},
-        timeout=HTTP_TIMEOUT_SECONDS,
+        AGENT_RESPONSES,
+        headers=headers,
+        json=payload,
+        timeout=45
     )
-    log.info("N8N TOOL WEBHOOK RESPONSE: HTTP %s", response.status_code)
-    log.info("N8N TOOL WEBHOOK BODY: %s", response.text[:8000])
-    response.raise_for_status()
 
+    if response.status_code >= 400:
+        raise RuntimeError(
+            f"Agent API error {response.status_code}: {response.text}"
+        )
+
+    data = response.json()
+
+    if not data.get("id"):
+        raise RuntimeError(
+            f"Agent did not return a response ID: {data}"
+        )
+
+    return data
+
+
+# ============================================================
+# AGENT STATUS / CANCELLATION
+# ============================================================
+
+def get_agent_status(response_id):
+    response = requests.get(
+        f"{AGENT_RESPONSES}/{response_id}",
+        headers={
+            "Authorization": f"Bearer {API_KEY}"
+        },
+        timeout=20
+    )
+
+    if response.status_code >= 400:
+        raise RuntimeError(
+            f"Agent status error {response.status_code}: {response.text}"
+        )
+
+    return response.json()
+
+
+def cancel_agent(response_id):
     try:
-        return response.json()
-    except ValueError:
-        return {"result": response.text}
+        response = requests.post(
+            f"{AGENT_RESPONSES}/{response_id}/cancel",
+            headers={
+                "Authorization": f"Bearer {API_KEY}",
+                "Content-Type": "application/json"
+            },
+            json={},
+            timeout=10
+        )
+
+        log.info(
+            "Agent cancellation response: HTTP %s",
+            response.status_code
+        )
+
+    except Exception:
+        log.exception("Could not cancel agent.")
 
 
-def call_agent(prompt: str, task: dict[str, Any]) -> str:
-    url = f"{AGENT_BASE_URL}/v1/responses"
-    tools = task.get("tools") or []
-    input_items: Any = [{"type": "message", "role": "user", "content": prompt}]
-    previous_response_id = None
-    deadline = time.monotonic() + AGENT_TIMEOUT_SECONDS
-    turn = 0
+def extract_agent_output(data):
+    if isinstance(data.get("output_text"), str):
+        return data["output_text"]
 
-    log.info("STARTING AGENT")
-    log.info("Agent endpoint: %s", url)
-    log.info("Model: %s", AGENT_MODEL)
-    log.info("Prompt:\n%s", prompt)
-    log.info("Tools supplied in task payload: %s", len(tools))
+    output = []
 
-    while time.monotonic() < deadline:
-        turn += 1
-        payload: dict[str, Any] = {
-            "model": AGENT_MODEL,
-            "input": input_items,
-        }
-        if tools:
-            payload["tools"] = tools
-        if previous_response_id:
-            payload["previous_response_id"] = previous_response_id
-
-        log.info("AGENT REQUEST turn %s", turn)
-        log_json("AGENT REQUEST PAYLOAD:", payload)
-
-        try:
-            response = requests.post(
-                url,
-                headers=agent_headers(),
-                json=payload,
-                timeout=HTTP_TIMEOUT_SECONDS,
-            )
-        except Exception:
-            log.exception("AGENT HTTP REQUEST FAILED")
-            raise
-
-        log.info("AGENT HTTP RESPONSE: %s", response.status_code)
-        log.info("AGENT RAW RESPONSE:\n%s", response.text[:20000])
-        response.raise_for_status()
-
-        data = response.json()
-        log_json("AGENT RESPONSE JSON:", data)
-
-        output = data.get("output") or []
-        function_calls = [
-            item for item in output
-            if item.get("type") == "function_call"
-        ]
-
-        if function_calls:
-            call = function_calls[0]
-            tool_name = call.get("name")
-            call_id = call.get("call_id")
-            try:
-                arguments = json.loads(call.get("arguments") or "{}")
-            except json.JSONDecodeError:
-                arguments = {}
-
-            tool_output = execute_agent_tool(
-                tool_name, arguments, task, call_id
-            )
-            log_json("TOOL RESULT SENT BACK TO AGENT:", tool_output)
-
-            input_items = [{
-                "type": "function_call_output",
-                "call_id": call_id,
-                "output": json.dumps(tool_output, ensure_ascii=False),
-            }]
-            previous_response_id = data.get("id")
+    for item in data.get("output", []) or []:
+        if not isinstance(item, dict):
             continue
 
-        texts: list[str] = []
-        for item in output:
-            if item.get("type") == "message":
-                for content in item.get("content") or []:
-                    if content.get("type") in ("output_text", "text"):
-                        texts.append(content.get("text", ""))
+        if isinstance(item.get("text"), str):
+            output.append(item["text"])
 
-        if texts:
-            final_text = "\n".join(texts).strip()
-            log.info("AGENT FINAL RESPONSE:\n%s", final_text)
-            return final_text
+        for content in item.get("content", []) or []:
+            if isinstance(content, dict):
+                if isinstance(content.get("text"), str):
+                    output.append(content["text"])
 
-        if data.get("error"):
-            raise RuntimeError(str(data["error"]))
-
-        result = json.dumps(data, ensure_ascii=False)
-        log.warning("Agent returned no message text. Returning raw response.")
-        return result
-
-    raise TimeoutError(f"Agent exceeded {AGENT_TIMEOUT_SECONDS} seconds.")
+    return "\n".join(output).strip()
 
 
-# ---------------------------------------------------------------------------
-# Task execution
-# ---------------------------------------------------------------------------
+# ============================================================
+# PUSH COMPLETED BRANCH
+# ============================================================
 
-def task_worker(task_id: str) -> None:
-    global ACTIVE_TASK_ID
+def push_branch(repo_path, branch):
+    if not PUSH_BRANCH_ON_DONE:
+        return "Branch push disabled."
 
-    task = get_task(task_id)
-    if not task:
-        return
+    repo = Path(repo_path)
 
-    started = time.monotonic()
-    log.info("=" * 72)
-    log.info("TASK WORKER STARTED: %s", task_id)
-    log_json("TASK DETAILS:", public_task(task))
+    remotes = git(repo, "remote", check=False)
 
-    update_task(
-        task_id,
-        status="preparing",
-        started_at=utc_now(),
-        last_checked_at=utc_now(),
+    if "origin" not in remotes.stdout.split():
+        return "No origin remote configured. Branch remains local."
+
+    git(
+        repo,
+        "push",
+        "--set-upstream",
+        "origin",
+        branch,
+        timeout=180
     )
 
+    return f"Pushed branch {branch} to origin."
+
+
+# ============================================================
+# BACKGROUND WORKER
+# ============================================================
+
+def task_worker(task_id):
+    global active_task_id
+
+    agent_started = None
+    response_id = None
+
     try:
-        prepare_branch(task["repo_path"], task["branch"])
-        baseline_sha = local_branch_sha(task["repo_path"], task["branch"])
-        log.info("BASELINE COMMIT: %s", baseline_sha)
+        task = tasks[task_id]
 
         update_task(
             task_id,
-            status="running",
-            branch_ready_at=utc_now(),
-            baseline_sha=baseline_sha,
+            status="preparing",
+            started_at=now()
         )
 
-        prompt = make_agent_prompt(get_task(task_id) or task)
-        agent_thread_result: dict[str, Any] = {}
-
-        def agent_target():
-            log.info("AGENT THREAD STARTED for %s", task_id)
-            try:
-                agent_thread_result["result"] = call_agent(
-                    prompt, get_task(task_id) or task
-                )
-            except Exception as exc:
-                agent_thread_result["error"] = str(exc)
-                log.exception("AGENT THREAD ERROR for %s", task_id)
-            finally:
-                log.info("AGENT THREAD EXITED for %s", task_id)
-
-        agent_thread = threading.Thread(
-            target=agent_target,
-            name=f"agent-{task_id}",
-            daemon=True,
+        # 1. Prepare repository and branch.
+        repo_path, branch = prepare_branch(
+            task["repo_path"],
+            int(task["issue_number"])
         )
-        agent_thread.start()
 
-        while agent_thread.is_alive():
-            elapsed = int(time.monotonic() - started)
-            current = get_task(task_id) or task
+        update_task(
+            task_id,
+            repo_path=repo_path,
+            branch=branch,
+            status="building",
+            branch_prepared_at=now()
+        )
 
-            update_task(
-                task_id,
-                elapsed_seconds=elapsed,
-                last_checked_at=utc_now(),
-            )
+        # 2. Start the existing Agent API.
+        task = dict(tasks[task_id])
 
-            if current.get("status") == "question":
-                log.warning("TASK PAUSED FOR DEVELOPER QUESTION: %s", task_id)
-                agent_thread.join(timeout=2)
+        log.info("Starting agent for issue #%s", task["issue_number"])
+
+        agent_response = start_agent(task)
+
+        response_id = agent_response["id"]
+        agent_started = time.monotonic()
+
+        update_task(
+            task_id,
+            agent_response_id=response_id,
+            agent_status=agent_response.get("status", "in_progress"),
+            agent_started_at=now()
+        )
+
+        # 3. Poll every second.
+        while True:
+            current = dict(tasks[task_id])
+
+            # MCP tool has already reported an outcome.
+            if current["status"] == "waiting_for_you":
                 update_task(
                     task_id,
-                    status="question",
-                    elapsed_seconds=int(time.monotonic() - started),
+                    agent_status="question_asked",
+                    finished_at=now(),
+                    runtime_seconds=round(
+                        time.monotonic() - agent_started, 2
+                    )
                 )
                 return
 
-            observed_sha = remote_branch_sha(task["repo_path"], task["branch"])
-            if observed_sha and observed_sha != baseline_sha:
-                log.info("REMOTE PUSH DETECTED: %s", observed_sha)
-                update_task(
-                    task_id,
-                    pushed=True,
-                    push_detected_at=utc_now(),
-                    status="done",
-                )
-                agent_thread.join(timeout=2)
-                update_task(
-                    task_id,
-                    finished_at=utc_now(),
-                    elapsed_seconds=int(time.monotonic() - started),
-                )
+            if current["status"] == "stuck":
                 return
 
-            if elapsed >= STUCK_AFTER_SECONDS:
-                log.error("TASK MARKED STUCK after %ss: %s", elapsed, task_id)
+            elapsed = time.monotonic() - agent_started
+
+            # 4. Enforce the 30-minute limit.
+            if elapsed >= MAX_RUNTIME:
                 update_task(
                     task_id,
                     status="stuck",
-                    elapsed_seconds=elapsed,
-                    error=f"Agent has been running for more than {STUCK_AFTER_SECONDS} seconds.",
+                    result="Agent exceeded the 30-minute execution limit.",
+                    error="Execution timed out after 1800 seconds.",
+                    finished_at=now(),
+                    runtime_seconds=round(elapsed, 2)
+                )
+
+                cancel_agent(response_id)
+                return
+
+            # 5. Poll the Agent API.
+            try:
+                data = get_agent_status(response_id)
+
+            except Exception as exc:
+                log.warning("Agent polling failed: %s", exc)
+                update_task(
+                    task_id,
+                    last_poll_error=str(exc)
+                )
+                time.sleep(POLL_INTERVAL)
+                continue
+
+            agent_status = str(
+                data.get("status", "unknown")
+            ).lower()
+
+            agent_output = extract_agent_output(data)
+
+            update_task(
+                task_id,
+                agent_status=agent_status,
+                agent_output=agent_output[-20000:],
+                last_poll_at=now()
+            )
+
+            current = dict(tasks[task_id])
+
+            # The MCP Done tool records done_requested.
+            if current["status"] == "done_requested":
+                if agent_status in (
+                    "completed",
+                    "complete",
+                    "succeeded"
+                ):
+                    push_result = push_branch(
+                        repo_path,
+                        branch
+                    )
+
+                    update_task(
+                        task_id,
+                        status="done",
+                        result=current.get("result"),
+                        push_result=push_result,
+                        finished_at=now(),
+                        runtime_seconds=round(elapsed, 2)
+                    )
+                    return
+
+                if agent_status in ("failed", "error", "cancelled", "canceled"):
+                    update_task(
+                        task_id,
+                        status="stuck",
+                        error="Agent failed after calling Done.",
+                        finished_at=now(),
+                        runtime_seconds=round(elapsed, 2)
+                    )
+                    return
+
+            # If the agent stopped without calling either MCP tool,
+            # do not trust a textual claim that it finished.
+            elif agent_status in (
+                "completed",
+                "complete",
+                "succeeded"
+            ):
+                update_task(
+                    task_id,
+                    status="stuck",
+                    result=(
+                        "Agent exited without calling Done or Ask_Question. "
+                        "Human inspection is required."
+                    ),
+                    agent_output=agent_output[-20000:],
+                    finished_at=now(),
+                    runtime_seconds=round(elapsed, 2)
                 )
                 return
 
-            time.sleep(GIT_POLL_SECONDS)
+            elif agent_status in ("failed", "error"):
+                update_task(
+                    task_id,
+                    status="stuck",
+                    result="Agent execution failed.",
+                    error=data.get("error") or agent_output or "Agent failed.",
+                    finished_at=now(),
+                    runtime_seconds=round(elapsed, 2)
+                )
+                return
 
-        agent_thread.join(timeout=1)
-        result = agent_thread_result.get("result")
-        error = agent_thread_result.get("error")
+            elif agent_status in ("cancelled", "canceled"):
+                update_task(
+                    task_id,
+                    status="stuck",
+                    result="Agent execution was cancelled.",
+                    error="Agent was cancelled before reporting an outcome.",
+                    finished_at=now(),
+                    runtime_seconds=round(elapsed, 2)
+                )
+                return
 
-        final_remote_sha = remote_branch_sha(task["repo_path"], task["branch"])
-        pushed = bool(final_remote_sha and final_remote_sha != baseline_sha)
-
-        if pushed:
-            log.info("TASK COMPLETED: push detected on %s", task["branch"])
-            update_task(
-                task_id,
-                status="done",
-                pushed=True,
-                push_detected_at=utc_now(),
-                agent_result=result or "",
-                error=None,
-            )
-        elif (get_task(task_id) or {}).get("status") == "question":
-            log.warning("Task remains paused for developer.")
-            return
-        elif error:
-            log.error("TASK FAILED: %s", error)
-            update_task(task_id, status="error", error=error, agent_result=result or "")
-        else:
-            log.warning("AGENT FINISHED WITHOUT PUSH.")
-            update_task(
-                task_id,
-                status="finished_without_push",
-                agent_result=result or "",
-                error="Agent exited without pushing to the task branch.",
-            )
+            time.sleep(POLL_INTERVAL)
 
     except Exception as exc:
-        log.exception("TASK WORKER FAILED: %s", task_id)
-        update_task(task_id, status="error", error=str(exc))
+        log.exception("Task %s failed", task_id)
+
+        update_task(
+            task_id,
+            status="stuck",
+            result="Runner failed while preparing or monitoring the task.",
+            error=str(exc),
+            finished_at=now()
+        )
+
     finally:
-        current = get_task(task_id) or {}
-        if current.get("status") not in ("running", "preparing"):
-            update_task(
-                task_id,
-                finished_at=utc_now(),
-                elapsed_seconds=int(time.monotonic() - started),
-            )
-
-        with STATE_LOCK:
-            if ACTIVE_TASK_ID == task_id:
-                ACTIVE_TASK_ID = None
-
-        log.info("TASK WORKER FINISHED: %s | status=%s",
-                 task_id, (get_task(task_id) or {}).get("status"))
-        log.info("=" * 72)
+        global_task_release(task_id)
 
 
-def start_task(payload: dict[str, Any]) -> dict[str, Any]:
-    global ACTIVE_TASK_ID
+def global_task_release(task_id):
+    global active_task_id
 
-    issue_number = payload.get("issue_number")
-    assignment = payload.get("task") or payload.get("prompt") or payload.get("issue")
-    if not isinstance(assignment, str) or not assignment.strip():
-        raise ValueError("Provide a non-empty 'task' (or 'prompt') string.")
+    with state_lock:
+        if active_task_id == task_id:
+            active_task_id = None
 
-    repo = str(payload.get("repo_path") or DEFAULT_REPO).strip()
-    if not repo:
-        raise ValueError("Provide 'repo_path' or configure RUNNER_REPO.")
+        save_state()
 
-    if issue_number is None and not payload.get("branch"):
-        raise ValueError("Provide 'issue_number' or an explicit 'branch'.")
+    if task_lock.locked():
+        task_lock.release()
 
-    branch = safe_branch_name(
-        issue_number if issue_number is not None else "task",
-        payload.get("branch"),
+
+# ============================================================
+# HTTP API FOR N8N
+# ============================================================
+
+@app.get("/health")
+def health():
+    return jsonify({
+        "ok": True,
+        "service": "anything_factory_runner",
+        "agent_api": AGENT_API,
+        "model": MODEL,
+        "active_task_id": active_task_id,
+        "mcp_url": RUNNER_MCP_URL
+    })
+
+
+@app.post("/tasks")
+def create_task():
+    global active_task_id
+
+    body = request.get_json(silent=True) or {}
+
+    issue_number = body.get("issue_number")
+    repo_path = body.get("repo_path")
+
+    prompt = (
+        body.get("task")
+        or body.get("prompt")
+        or body.get("specification")
     )
 
-    idempotency_key = str(payload.get("idempotency_key") or "").strip()
+    idempotency_key = body.get("idempotency_key")
 
-    with STATE_LOCK:
-        # If n8n retries/re-sends the same item, do not launch it repeatedly.
+    if issue_number is None or not repo_path or not prompt:
+        return jsonify({
+            "error": (
+                "Required fields: issue_number, repo_path, task."
+            )
+        }), 400
+
+    try:
+        issue_number = int(issue_number)
+
+        if issue_number <= 0:
+            raise ValueError()
+
+    except (TypeError, ValueError):
+        return jsonify({
+            "error": "issue_number must be a positive integer."
+        }), 400
+
+    prompt = str(prompt).strip()
+
+    if not prompt:
+        return jsonify({
+            "error": "Task cannot be empty."
+        }), 400
+
+    # Prevent duplicate starts if n8n repeats its request.
+    with state_lock:
         if idempotency_key:
-            for existing in TASKS.values():
-                if existing.get("idempotency_key") == idempotency_key:
-                    log.warning(
-                        "DUPLICATE REQUEST: idempotency_key=%s; returning existing task %s",
-                        idempotency_key, existing["task_id"]
-                    )
-                    return public_task(existing)
+            for existing in tasks.values():
+                if existing.get("idempotency_key") == str(idempotency_key):
+                    return jsonify({
+                        "accepted": True,
+                        "duplicate": True,
+                        "task": public_task(existing)
+                    }), 200
 
-        if ACTIVE_TASK_ID:
-            active = TASKS.get(ACTIVE_TASK_ID, {})
-            if active.get("status") in ("queued", "preparing", "running", "question"):
-                raise RuntimeError(
-                    f"Another task is active: {ACTIVE_TASK_ID} "
-                    f"(status={active.get('status')})"
-                )
+    # One task at a time.
+    if not task_lock.acquire(blocking=False):
+        return jsonify({
+            "accepted": False,
+            "error": "Runner is busy.",
+            "active_task_id": active_task_id
+        }), 409
 
-        task_id = f"task_{uuid.uuid4().hex[:12]}"
-        task = {
-            "task_id": task_id,
-            "idempotency_key": idempotency_key or None,
-            "issue_number": issue_number,
-            "task": assignment.strip(),
-            "repo_path": str(Path(repo).expanduser().resolve()),
-            "branch": branch,
-            "status": "queued",
-            "created_at": utc_now(),
-            "updated_at": utc_now(),
-            "started_at": None,
-            "finished_at": None,
-            "elapsed_seconds": 0,
-            "pushed": False,
-            "push_detected_at": None,
-            "question": None,
-            "question_issue_number": None,
-            "error": None,
-            "agent_result": None,
-            "tools": payload.get("tools") or [],
-        }
-        TASKS[task_id] = task
-        ACTIVE_TASK_ID = task_id
+    task_id = str(uuid.uuid4())
 
-    log.info("ACCEPTED NEW TASK: %s | issue=%s | branch=%s",
-             task_id, issue_number, branch)
+    task = {
+        "task_id": task_id,
+        "issue_number": issue_number,
+        "repo_path": str(repo_path),
+        "branch": f"issue-{issue_number}",
+        "prompt": prompt,
+        "idempotency_key": (
+            str(idempotency_key) if idempotency_key else None
+        ),
+        "status": "queued",
+        "result": None,
+        "question": None,
+        "error": None,
+        "agent_response_id": None,
+        "agent_status": None,
+        "agent_output": "",
+        "created_at": now(),
+        "updated_at": now(),
+        "started_at": None,
+        "finished_at": None
+    }
+
+    with state_lock:
+        tasks[task_id] = task
+        active_task_id = task_id
+        save_state()
 
     thread = threading.Thread(
         target=task_worker,
         args=(task_id,),
-        name=f"worker-{task_id}",
-        daemon=True,
+        name=f"runner-task-{issue_number}",
+        daemon=True
     )
+
     thread.start()
-    return public_task(task)
 
-
-# ---------------------------------------------------------------------------
-# HTTP API
-# ---------------------------------------------------------------------------
-
-@app.route("/health", methods=["GET"])
-def health():
     return jsonify({
-        "ok": True,
-        "service": "anything-factory-runner",
-        "time": utc_now(),
-    })
+        "accepted": True,
+        "task_id": task_id,
+        "status": "queued",
+        "branch": f"issue-{issue_number}",
+        "message": "Task accepted. Runner is starting the agent."
+    }), 202
 
 
-@app.route("/tasks", methods=["POST"])
-def create_task():
-    payload = request.get_json(silent=True) or {}
-    try:
-        task = start_task(payload)
-        return jsonify({"task": task}), 202
-    except ValueError as exc:
-        log.warning("TASK REJECTED (400): %s", exc)
-        return jsonify({"error": str(exc)}), 400
-    except RuntimeError as exc:
-        log.warning("TASK REJECTED (409): %s", exc)
-        return jsonify({"error": str(exc)}), 409
-    except Exception as exc:
-        log.exception("UNEXPECTED ERROR CREATING TASK")
-        return jsonify({"error": str(exc)}), 500
+@app.get("/tasks")
+def list_tasks():
+    with state_lock:
+        ordered = sorted(
+            tasks.values(),
+            key=lambda item: item.get("created_at", ""),
+            reverse=True
+        )
+
+        return jsonify({
+            "tasks": [
+                public_task(task)
+                for task in ordered
+            ]
+        })
 
 
-@app.route("/status", methods=["GET"])
+@app.get("/status")
 def status_all():
-    with STATE_LOCK:
-        tasks = [public_task(task) for task in TASKS.values()]
-        active = ACTIVE_TASK_ID
-    return jsonify({"active_task_id": active, "tasks": tasks})
+    return list_tasks()
 
 
-@app.route("/status/<task_id>", methods=["GET"])
-def status_one(task_id: str):
-    task = get_task(task_id)
-    if not task:
-        return jsonify({"error": "Task not found."}), 404
-    return jsonify({"task": public_task(task)})
+@app.get("/tasks/<task_id>")
+def get_task(task_id):
+    with state_lock:
+        task = tasks.get(task_id)
+
+        if not task:
+            return jsonify({
+                "error": "Task not found."
+            }), 404
+
+        return jsonify({
+            "task": public_task(task)
+        })
 
 
-@app.route("/questions", methods=["GET"])
-def list_questions():
-    with STATE_LOCK:
-        questions = [
-            public_task(task)
-            for task in TASKS.values()
-            if task.get("question")
-        ]
-    return jsonify({"questions": questions})
+@app.get("/status/<task_id>")
+def get_status(task_id):
+    return get_task(task_id)
 
 
-@app.route("/questions/<task_id>/answer", methods=["POST"])
-def answer_question(task_id: str):
-    payload = request.get_json(silent=True) or {}
-    answer = str(payload.get("answer", "")).strip()
-    if not answer:
-        return jsonify({"error": "Provide a non-empty 'answer'."}), 400
+# ============================================================
+# MCP SERVER
+# ============================================================
 
-    task = get_task(task_id)
-    if not task:
-        return jsonify({"error": "Task not found."}), 404
-    if task.get("status") != "question":
-        return jsonify({"error": "This task is not waiting for a question answer."}), 409
-
-    update_task(
-        task_id,
-        status="answered",
-        developer_answer=answer,
-        question_answered_at=utc_now(),
-    )
-    log.info("DEVELOPER ANSWER RECORDED for %s: %s", task_id, answer)
-    return jsonify({"ok": True, "task": public_task(get_task(task_id) or task)})
+def mcp_text(message, is_error=False):
+    return {
+        "content": [
+            {
+                "type": "text",
+                "text": message
+            }
+        ],
+        "isError": is_error
+    }
 
 
-# ---------------------------------------------------------------------------
-# MCP server: Ask_Developer
-# ---------------------------------------------------------------------------
-
-ASK_DEVELOPER_TOOL = {
-    "name": "Ask_Developer",
-    "description": (
-        "Ask the developer for clarification when information is missing or a "
-        "decision is needed. This stores the issue number and question in the "
-        "runner. After calling it, stop work and wait."
-    ),
-    "inputSchema": {
-        "type": "object",
-        "properties": {
-            "issue_number": {
-                "type": "integer",
-                "description": "GitHub issue number being worked on.",
-            },
-            "question": {
-                "type": "string",
-                "description": "A concise, specific question for the developer.",
-            },
-        },
-        "required": ["question"],
-        "additionalProperties": False,
-    },
-}
-
-
-@app.route("/mcp", methods=["POST"])
-def mcp():
-    data = request.get_json(silent=True) or {}
-    method = data.get("method")
-    params = data.get("params") or {}
-    request_id = data.get("id")
-
-    log.info("MCP IN: method=%s id=%s", method, request_id)
-    log_json("MCP REQUEST:", data)
+def handle_mcp(message):
+    method = message.get("method")
+    msg_id = message.get("id")
+    params = message.get("params") or {}
 
     if method == "notifications/initialized":
-        return Response(status=202)
+        return None
 
     if method == "initialize":
-        result = {
+        return {
             "jsonrpc": "2.0",
-            "id": request_id,
+            "id": msg_id,
             "result": {
-                "protocolVersion": params.get("protocolVersion", "2025-11-25"),
-                "capabilities": {"tools": {"listChanged": False}},
-                "serverInfo": {
-                    "name": "runnerMCP",
-                    "version": "1.0.0",
+                "protocolVersion": params.get(
+                    "protocolVersion",
+                    "2025-03-26"
+                ),
+                "capabilities": {
+                    "tools": {}
                 },
-            },
+                "serverInfo": {
+                    "name": "anything_factory_runner",
+                    "version": "1.0.0"
+                }
+            }
         }
-        log.info("MCP initialized.")
-        return jsonify(result)
 
     if method == "ping":
-        return jsonify({"jsonrpc": "2.0", "id": request_id, "result": {}})
+        return {
+            "jsonrpc": "2.0",
+            "id": msg_id,
+            "result": {}
+        }
 
     if method == "tools/list":
-        log.info("MCP tools/list -> Ask_Developer")
-        return jsonify({
+        return {
             "jsonrpc": "2.0",
-            "id": request_id,
-            "result": {"tools": [ASK_DEVELOPER_TOOL]},
-        })
+            "id": msg_id,
+            "result": {
+                "tools": MCP_TOOLS
+            }
+        }
 
     if method == "tools/call":
         name = params.get("name")
         arguments = params.get("arguments") or {}
-        log.info("MCP TOOL INVOCATION: %s", name)
-        log_json("MCP TOOL ARGUMENTS:", arguments)
 
-        if name != "Ask_Developer":
-            message = f"Unknown tool: {name}"
-            log.error(message)
-            return jsonify({
-                "jsonrpc": "2.0",
-                "id": request_id,
-                "result": {
-                    "content": [{"type": "text", "text": message}],
-                    "isError": True,
-                },
-            })
+        active = get_active_task()
 
-        question = str(arguments.get("question", "")).strip()
-        issue_number = arguments.get("issue_number")
+        if not active:
+            result = mcp_text(
+                "There is no active task.",
+                True
+            )
 
-        with STATE_LOCK:
-            active_id = ACTIVE_TASK_ID
-            task = TASKS.get(active_id) if active_id else None
+        elif name == "Done":
+            summary = str(
+                arguments.get("summary", "")
+            ).strip()
 
-        if not task:
-            message = "There is no active task to attach this question to."
-            is_error = True
-            log.error("MCP Ask_Developer rejected: no active task.")
-        elif not question:
-            message = "The question cannot be empty."
-            is_error = True
-            log.error("MCP Ask_Developer rejected: empty question.")
+            if not summary:
+                result = mcp_text(
+                    "The summary argument is required.",
+                    True
+                )
+
+            else:
+                update_task(
+                    active["task_id"],
+                    status="done_requested",
+                    result=summary,
+                    completed_by="MCP Done",
+                    done_requested_at=now()
+                )
+
+                log.info(
+                    "Agent called Done for task %s",
+                    active["task_id"]
+                )
+
+                result = mcp_text(
+                    "Done received. The runner has stored your summary. "
+                    "Stop working now."
+                )
+
+        elif name == "Ask_Question":
+            question = str(
+                arguments.get("question", "")
+            ).strip()
+
+            if not question:
+                result = mcp_text(
+                    "The question argument is required.",
+                    True
+                )
+
+            else:
+                update_task(
+                    active["task_id"],
+                    status="waiting_for_you",
+                    question=question,
+                    result="Agent is waiting for human clarification.",
+                    question_at=now()
+                )
+
+                log.info(
+                    "Agent asked a question for task %s",
+                    active["task_id"]
+                )
+
+                result = mcp_text(
+                    "Question stored. Stop working now. "
+                    "The runner will report it to n8n."
+                )
+
         else:
-            if issue_number is None:
-                issue_number = task.get("issue_number")
-
-            update_task(
-                task["task_id"],
-                status="question",
-                question=question,
-                question_issue_number=issue_number,
-                question_created_at=utc_now(),
-            )
-            message = "Question stored. Stop work and wait for the developer."
-            is_error = False
-            log.warning(
-                "QUESTION POSTED: task=%s issue=%s question=%s",
-                task["task_id"], issue_number, question,
+            result = mcp_text(
+                f"Unknown tool: {name}",
+                True
             )
 
-        result = {
+        return {
             "jsonrpc": "2.0",
-            "id": request_id,
-            "result": {
-                "content": [{"type": "text", "text": message}],
-                "isError": is_error,
-            },
+            "id": msg_id,
+            "result": result
         }
-        log_json("MCP RESPONSE:", result)
-        return jsonify(result)
 
-    log.warning("Unknown MCP method: %s", method)
-    return jsonify({
+    if method and method.startswith("notifications/"):
+        return None
+
+    return {
         "jsonrpc": "2.0",
-        "id": request_id,
+        "id": msg_id,
         "error": {
             "code": -32601,
-            "message": f"Method not found: {method}",
-        },
-    })
+            "message": f"Unknown method: {method}"
+        }
+    }
 
 
-# ---------------------------------------------------------------------------
-# Entrypoint
-# ---------------------------------------------------------------------------
+@app.route("/mcp", methods=["GET", "POST"])
+def mcp_endpoint():
+    if request.method == "GET":
+        return jsonify({
+            "name": "anything_factory_runner",
+            "tools": [
+                "Done",
+                "Ask_Question"
+            ]
+        })
+
+    message = request.get_json(silent=True)
+
+    if not isinstance(message, dict):
+        return jsonify({
+            "jsonrpc": "2.0",
+            "id": None,
+            "error": {
+                "code": -32700,
+                "message": "Invalid JSON-RPC request."
+            }
+        }), 400
+
+    response = handle_mcp(message)
+
+    if response is None:
+        return "", 202
+
+    return jsonify(response)
+
+
+# ============================================================
+# STARTUP
+# ============================================================
+
+load_state()
+
 
 if __name__ == "__main__":
-    log.info("=" * 72)
-    log.info("ANYTHING FACTORY RUNNER")
-    log.info("=" * 72)
-    log.info("HTTP API:  http://127.0.0.1:%s", PORT)
-    log.info("MCP:       http://127.0.0.1:%s/mcp", PORT)
-    log.info("MCP name:  runnerMCP")
-    log.info("Agent API: %s/v1/responses", AGENT_BASE_URL)
-    log.info("Agent model: %s", AGENT_MODEL)
-    log.info("Default repo: %s", DEFAULT_REPO or "(must be supplied in POST /tasks)")
-    log.info("Stuck after: %ss", STUCK_AFTER_SECONDS)
-    log.info("Log level: %s", LOG_LEVEL)
-    log.info("=" * 72)
+    log.info("Starting Anything Factory Runner")
+    log.info("Runner API: http://%s:%s", RUNNER_HOST, RUNNER_PORT)
+    log.info("Runner MCP: %s", RUNNER_MCP_URL)
+    log.info("Agent API: %s", AGENT_API)
+    log.info("Model: %s", MODEL)
+    log.info("Copilot: %s", COPILOT_PATH)
+    log.info("State file: %s", STATE_FILE)
 
-    # Disable Flask's default access log because our own request logger is clearer.
-    logging.getLogger("werkzeug").setLevel(logging.WARNING)
-    app.run(host=HOST, port=PORT, debug=False, threaded=True)
+    app.run(
+        host=RUNNER_HOST,
+        port=RUNNER_PORT,
+        threaded=True,
+        use_reloader=False
+    )
