@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-08T21:07:52.822971+00:00",
+  "updated_at": "2026-12-08T21:11:06.187142+00:00",
   "tasks": {
     "35d10884-21f8-4dff-82af-c4424bba4705": {
       "task_id": "35d10884-21f8-4dff-82af-c4424bba4705",
@@ -38,6 +38,25 @@
       "updated_at": "2026-12-08T21:07:52.812974+00:00",
       "started_at": "2026-12-08T21:07:52.601973+00:00",
       "finished_at": "2026-12-08T21:07:52.812974+00:00"
+    },
+    "38ade36b-2762-48b5-a110-d83cd96373ff": {
+      "task_id": "38ade36b-2762-48b5-a110-d83cd96373ff",
+      "issue_number": 10,
+      "repo_path": "D:\\projects\\ReactNative\\SkinScan\\Factory\\Anything-Factory",
+      "branch": "issue-10",
+      "prompt": "Call the MCP runnerMCP and post a question.\n\n\nADDITIONAL ISSUE INFORMATION:\nIssue: Test MCP on runner\nIssue number: 10\nRepository: nikholt1/Anything-Factory\nPriority: 5\nURL: https://github.com/nikholt1/Anything-Factory/issues/10\n\nCOMMENTS:",
+      "idempotency_key": null,
+      "status": "stuck",
+      "result": "Runner failed while preparing or monitoring the task.",
+      "question": null,
+      "error": "Repository has uncommitted changes. Commit or clean them before starting the runner. The runner will not stash or discard user changes.",
+      "agent_response_id": null,
+      "agent_status": null,
+      "agent_output": "",
+      "created_at": "2026-12-08T21:11:05.948142+00:00",
+      "updated_at": "2026-12-08T21:11:06.186143+00:00",
+      "started_at": "2026-12-08T21:11:05.955140+00:00",
+      "finished_at": "2026-12-08T21:11:06.186143+00:00"
     }
   }
 }
