@@ -1,0 +1,300 @@
+{
+  "name": "Anything-Factory: Make pull request",
+  "nodes": [
+    {
+      "parameters": {
+        "jsCode": "const project = $json.data?.user?.projectV2;\nif (!project) return [];\n\nconst tasks = (project.items?.nodes ?? [])\n  .filter(item => {\n    const issue = item.content;\n    return issue?.__typename === 'Issue'\n      && issue.repository?.nameWithOwner === 'nikholt1/Anything-Factory'\n      && (issue.labels?.nodes ?? []).some(label => label.name === 'Approved for PR');\n  })\n  .map(item => {\n    const issue = item.content;\n    const [owner, repo] = issue.repository.nameWithOwner.split('/');\n    return {\n      task_id: item.id,\n      github_issue_id: issue.id,\n      issue_number: Number(issue.number),\n      owner,\n      repo,\n      repository: issue.repository.nameWithOwner,\n      title: issue.title,\n      issue_url: issue.url,\n      branch: String(issue.number)\n    };\n  });\n\nreturn tasks.map(task => ({ json: task }));"
+      },
+      "id": "21eaf628-69f4-4a88-9023-fee8124ee8b1",
+      "name": "Filter Approved for PR",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -192,
+        -288
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const issues = $('Filter Approved for PR').all().map(item => item.json);\nconst commentItems = $input.all().map(item => item.json);\n\nconst results = [];\n\nfor (const issue of issues) {\n  const issueComments = commentItems.filter(comment => {\n    if (!comment || typeof comment.body !== 'string') return false;\n    const match = String(comment.issue_url ?? '').match(/\\/issues\\/(\\d+)$/);\n    return match && Number(match[1]) === Number(issue.issue_number);\n  });\n\n  const matchingComments = issueComments\n    .filter(comment => comment.body.includes('Comment for PR'))\n    .sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));\n\n  if (matchingComments.length === 0) continue;\n\n  const selectedComment = matchingComments[0];\n  const markerIndex = selectedComment.body.indexOf('Comment for PR');\n\n  let description = selectedComment.body\n    .slice(markerIndex + 'Comment for PR'.length)\n    .trim();\n\n  description = description\n    .replace(/^[\\s:*#_\\-]+/, '')\n    .trim();\n\n  if (!description) continue;\n\n  results.push({\n    json: {\n      ...issue,\n      pr_description: description\n    }\n  });\n}\n\nreturn results;"
+      },
+      "id": "fc63681a-11cb-4fd0-86eb-b23651d3fe51",
+      "name": "Extract PR Description",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        256,
+        -288
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "NCUAYZBLojopyHJA",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/NCUAYZBLojopyHJA",
+          "cachedResultName": "Set GitHub Issue Label"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "issueNumber": "={{ $('Extract PR Description').item.json.issue_number }}",
+            "label": "Your QA"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "issueNumber",
+              "displayName": "issueNumber",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            },
+            {
+              "id": "label",
+              "displayName": "label",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        752,
+        -288
+      ],
+      "id": "ed73716a-b64d-4d98-8919-c19c4f78c973",
+      "name": "Move Issue to Your QA"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 2
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        -640,
+        -288
+      ],
+      "id": "62d2d50d-6a1b-40e8-bdc7-9b835df271f0",
+      "name": "Schedule Trigger1"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.github.com/graphql",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer "
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "{\"query\":\"query { user(login: \\\"nikholt1\\\") { projectV2(number: 8) { items(first: 100) { nodes { id content { __typename ... on Issue { id title body number url labels(first: 30) { nodes { name } } repository { nameWithOwner } } } } } } } }\"}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "18e66ee6-534e-473e-a337-424950376105",
+      "name": "Fetch Project 9",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -416,
+        -288
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ 'https://api.github.com/repos/' + $json.owner + '/' + $json.repo + '/issues/' + $json.issue_number + '/comments?per_page=100' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer "
+            },
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "edf6e469-df2a-4108-a58a-bc11f3092fa6",
+      "name": "Fetch All Issue Comments1",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        32,
+        -288
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.github.com/repos/' + $json.owner + '/' + $json.repo + '/pulls' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer "
+            },
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ title: 'Issue #' + $json.issue_number + ' - ' + $json.title, head: $json.branch, base: 'main', body: $json.pr_description + '\\n\\nCloses #' + $json.issue_number }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        512,
+        -288
+      ],
+      "id": "ec9a18a5-d85d-4dd5-ae24-f210d1a6dfa0",
+      "name": "Create GitHub Pull Request1"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Filter Approved for PR": {
+      "main": [
+        [
+          {
+            "node": "Fetch All Issue Comments1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract PR Description": {
+      "main": [
+        [
+          {
+            "node": "Create GitHub Pull Request1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule Trigger1": {
+      "main": [
+        [
+          {
+            "node": "Fetch Project 9",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Project 9": {
+      "main": [
+        [
+          {
+            "node": "Filter Approved for PR",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch All Issue Comments1": {
+      "main": [
+        [
+          {
+            "node": "Extract PR Description",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create GitHub Pull Request1": {
+      "main": [
+        [
+          {
+            "node": "Move Issue to Your QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true
+  },
+  "versionId": "cb01e4a7-0890-4496-b319-f0c071b8121a",
+  "meta": {
+    "instanceId": "35c60d0bd9d300bf9d32faece1d91cc4f5f64c2d2396e1ddd020e23540819120"
+  },
+  "nodeGroups": [],
+  "id": "3eg7I5XEngoC8d69",
+  "tags": []
+}

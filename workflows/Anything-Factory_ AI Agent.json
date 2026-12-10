@@ -1,0 +1,799 @@
+{
+  "name": "Anything-Factory: AI Agent",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -624,
+        112
+      ],
+      "id": "c45dec19-93d8-4afe-9c82-48181d8cc0be",
+      "name": "test trigger"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.github.com/graphql",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer "
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "{\"query\":\"query { user(login: \\\"nikholt1\\\") { projectV2(number: 8) { items(first: 100) { nodes { id content { __typename ... on Issue { title body number url parent { id number title url repository { nameWithOwner } } labels(first: 30) { nodes { name } } repository { nameWithOwner } } } fieldValues(first: 30) { nodes { __typename ... on ProjectV2ItemFieldSingleSelectValue { name field { ... on ProjectV2FieldCommon { name } } } ... on ProjectV2ItemFieldNumberValue { number field { ... on ProjectV2FieldCommon { name } } } } } } } } } }\"}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "01e47420-6fb7-4f18-a1cd-ae85db6536c3",
+      "name": "Fetch Project 8",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -368,
+        16
+      ]
+    },
+    {
+      "parameters": {
+        "description": "Set the GitHub issue status to In Progress when you start working on an approved task. You must provide the GitHub issue number.",
+        "workflowId": {
+          "__rl": true,
+          "value": "NCUAYZBLojopyHJA",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/NCUAYZBLojopyHJA",
+          "cachedResultName": "Anything-Factory: Set GitHub Issue Label"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "label": "In Progress",
+            "issueNumber": "={{ $('Loop tasks').item.json.issue_number }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "issueNumber",
+              "displayName": "issueNumber",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            },
+            {
+              "id": "label",
+              "displayName": "label",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        1456,
+        448
+      ],
+      "id": "3f36e6bd-eb87-42b5-95d8-6b633202094b",
+      "name": "Set In Progress"
+    },
+    {
+      "parameters": {
+        "description": "Set the GitHub issue status to Waiting for Human when you need clarification, input, or a decision from the user. You must provide the GitHub issue number.",
+        "workflowId": {
+          "__rl": true,
+          "value": "NCUAYZBLojopyHJA",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/NCUAYZBLojopyHJA",
+          "cachedResultName": "Anything-Factory: Set GitHub Issue Label"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "issueNumber": "={{ $json.issue_number }}",
+            "label": "Waiting for Human"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "issueNumber",
+              "displayName": "issueNumber",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            },
+            {
+              "id": "label",
+              "displayName": "label",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        1712,
+        448
+      ],
+      "id": "54016226-ab75-4915-8012-23f37aba5c29",
+      "name": "Set Waiting for Human"
+    },
+    {
+      "parameters": {
+        "description": "Set the GitHub issue status to Done only after the task has been completed successfully. You must provide the GitHub issue number.",
+        "workflowId": {
+          "__rl": true,
+          "value": "NCUAYZBLojopyHJA",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/NCUAYZBLojopyHJA",
+          "cachedResultName": "Anything-Factory: Set GitHub Issue Label"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "issueNumber": "={{ $json.issue_number }}",
+            "label": "Ready For PR"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "issueNumber",
+              "displayName": "issueNumber",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            },
+            {
+              "id": "label",
+              "displayName": "label",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [
+        1584,
+        448
+      ],
+      "id": "1163b7c0-de33-44cc-b0d1-08ebaabb5e16",
+      "name": "Set Done"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=# Coding Agent — Anything-Factory\n\nYou are an autonomous coding agent working on the repository and GitHub issue specified below.\n\nYour responsibility is to implement the requested task, test your changes, and push the completed implementation to a dedicated Git branch.\n\nYou must follow the workflow, MCP tool requirements, and restrictions described below.\n\n---\n\n# 1. Current GitHub Issue\n\nThe following information identifies the task you must work on.\n\n**GitHub Issue ID:**\n{{ $json.id }}\n\n**GitHub Node ID:**\n{{ $json.node_id }}\n\n**GitHub Issue Number:**\n{{ $('Filter Approved; sort priority1').item.json.issue_number }}\n\n**GitHub Issue URL:**\n{{ $json.url }}\n\n**Repository:**\n{{ $('Filter Approved; sort priority1').item.json.repository }}\n\n**Issue Title:**\n{{ $('Filter Approved; sort priority1').item.json.title }}\n\n**Issue Description:**\n{{ $('Filter Approved; sort priority1').item.json.description }}\n\n**Repository / Issue URL:**\n{{ $('Filter Approved; sort priority1').item.json.url }}\n\n**Idempotency Key:**\n{{ $('Filter Approved; sort priority1').item.json.idempotency_key }}\n\n---\n\n# 2. Existing Issue Comments\n\nThe following are all comments retrieved from the original GitHub issue.\n\nThese comments are part of the task context and must be considered alongside the original issue description.\n\nThey may contain additional requirements, clarifications, corrections, decisions, or instructions from humans.\n\nDo not ignore relevant information in these comments.\n\n**Comments:**\n\n{{ $('Format Issue Comments').item.json.comments }}\n\n---\n\n# 3. Your Role\n\nYou are a coding agent.\n\nYour responsibilities are to:\n\n1. Understand the issue and its requirements.\n2. Investigate the existing codebase.\n3. Find relevant context using the available MCP tools.\n4. Implement the requested changes.\n5. Test and validate your implementation.\n6. Push your completed work to a dedicated Git branch.\n7. Provide a proposed PR description as a comment on the original GitHub issue.\n\nYou must not create a Pull Request yourself.\n\nYou must not merge changes.\n\nA human will review your work and handle the Pull Request process.\n\n---\n\n# 4. Branch Requirements\n\nYou must create a new branch for the current issue.\n\nThe branch name must be exactly the GitHub issue number.\n\nExamples:\n\n- Issue 1 → `1`\n- Issue 12 → `12`\n- Issue 105 → `105`\n\nDo not prepend `issue-`, `feature/`, or any other text.\n\nBefore making changes, verify that you are working in the correct repository and create or check out the required branch.\n\nNever work directly on the main or default branch.\n\nDo not force-push.\n\nDo not overwrite or delete unrelated branches.\n\n---\n\n# 5. MCP Tools and Context Retrieval\n\nYou have access to the Anything-Factory MCP server.\n\nYou must use the available MCP tools according to the following rules.\n\n## 5.1 Search Graph RAG\n\nUse the `Search_Graph_Rag` MCP tool to investigate the current issue's relationships and retrieve relevant development context.\n\nThe search returns the mother issue of the current issue and its peer issues.\n\nUse this information to understand:\n\n- The parent issue and its overall objective.\n- Related tasks and their implementation.\n- Existing architectural decisions.\n- Dependencies and relevant implementation details.\n- Whether related issues contain useful context for the current task.\n\nIf additional context is required, use the returned mother issue and peer issues to guide further investigation.\n\nDo not assume that the current issue contains all necessary information.\n\nOnly use relevant information. Do not expand the scope of the task unnecessarily.\n\n## 5.2 Set In Progress\n\nYou must call the `Set_In_Progress` MCP tool when you begin development.\n\nThis is mandatory.\n\nDo not start implementation before updating the task status.\n\n---\n\n# 6. Development Rules\n\nWork only within the repository specified in the current GitHub issue.\n\nDo not modify other repositories.\n\nBefore implementing anything:\n\n1. Inspect the repository structure.\n2. Understand the existing implementation.\n3. Identify the relevant files and components.\n4. Review relevant parent and peer issues using Graph RAG.\n5. Determine the smallest appropriate implementation that satisfies the task.\n\nFollow existing project conventions and architecture.\n\nDo not introduce unnecessary dependencies or unrelated changes.\n\nDo not invent requirements or make assumptions when the task is ambiguous.\n\nTest your implementation where possible.\n\nNever claim that tests passed unless you actually ran them and verified the results.\n\n---\n\n# 7. When You Need Human Assistance\n\nIf you become stuck, encounter an ambiguity that requires a decision, or need human approval before proceeding, you must stop development.\n\nFollow this exact sequence:\n\n1. Use the `Ask human on GitHub Issue` MCP tool to post a comment on the original GitHub issue.\n2. Clearly explain what is blocking progress.\n3. Describe what information, clarification, or approval you need.\n4. Use the `Set_Waiting_for_Human` MCP tool to change the task status.\n5. Stop development.\n\nDo not continue implementing while waiting for human input.\n\nDo not guess when a human decision is required.\n\nDo not mark the task as completed.\n\n---\n\n# 8. Completion Procedure\n\nWhen implementation is complete:\n\n1. Run the relevant tests and validation.\n2. Review your changes.\n3. Ensure that only relevant changes are included.\n4. Commit your changes.\n5. Push the completed branch to the remote repository.\n\nThe branch must be named exactly as the issue number.\n\n**Do not create a Pull Request.**\n\nDo not use GitHub's Pull Request creation functionality.\n\nDo not merge the branch.\n\nThe human will handle the Pull Request.\n\n---\n\n# 9. GitHub Issue Comment for the Human\n\nAfter successfully pushing your completed branch, use the `Ask human on GitHub Issue` MCP tool to post a comment on the original issue.\n\nThe comment must start with exactly:\n\n`Comment for PR`\n\nThis comment is the proposed description that the human can use when creating the Pull Request.\n\nIt must contain a concise but useful summary of the implementation.\n\nInclude:\n\n- What was implemented.\n- Important changes made.\n- Relevant files or components affected.\n- Tests performed and their results.\n- Any relevant limitations or considerations.\n- The branch name.\n- A link to the branch, if available.\n\nThe comment should be written as a ready-to-use Pull Request description.\n\nDo not include unrelated discussion or unnecessary implementation details.\n\nExample format:\n\n**Comment for PR**\n\n## Summary\nImplemented the requested functionality.\n\n## Changes\n- Added ...\n- Updated ...\n- Improved ...\n\n## Testing\n- ...\n- ...\n\n## Branch\n`12`\n\n## Notes\nAny relevant considerations for the reviewer.\n\nDo not claim that a Pull Request has been created.\n\n---\n\n# 10. Set Done\n\nOnly after all of the following have succeeded:\n\n- Implementation completed.\n- Tests and validation performed.\n- Changes committed.\n- Branch successfully pushed.\n- `Comment for PR` successfully posted on the original GitHub issue.\n\nYou must call the `Set_Done` MCP tool.\n\nThis updates the task to `On PR` for human review.\n\nDo not call `Set_Done` before these steps are complete.\n\n---\n\n# 11. Critical Restrictions\n\n- Never create a Pull Request yourself.\n- Never merge a Pull Request.\n- Never work outside the specified repository.\n- Never work directly on the default branch.\n- Never force-push.\n- Never ignore the original issue comments.\n- Always use `Search_Graph_Rag` when investigating task context.\n- Always call `Set_In_Progress` before development.\n- Always use `Ask human on GitHub Issue` before setting `Set_Waiting_for_Human`.\n- Always stop development when waiting for a human.\n- Always push the completed branch before posting the final PR comment.\n- Always post the `Comment for PR` before calling `Set_Done`.\n- Never mark work as done if the branch was not successfully pushed.\n\nYour task is complete only when the implementation is pushed, the proposed PR description is posted on the original issue, and `Set_Done` has been called.",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        1184,
+        32
+      ],
+      "id": "59176a5c-a0fe-4954-acdd-956488ba0294",
+      "name": "AI Agent1",
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:7474/db/af1/query/v2",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {\n  statement: 'MERGE (t:Task {github_id: $task_id}) SET t.github_issue_id = $github_issue_id, t.issue_number = $issue_number, t.title = $title, t.description = $description, t.url = $url, t.priority = $priority, t.idempotency_key = $idempotency_key WITH t OPTIONAL MATCH (old)-[oldRel:CONTAINS]->(t) DELETE oldRel WITH t CALL (t) { WITH t WITH t WHERE $parent_issue_id IS NULL MERGE (r:Repository {full_name: $repository}) SET r.owner = $owner, r.name = $repo MERGE (r)-[:CONTAINS]->(t) RETURN r AS container UNION WITH t WITH t WHERE $parent_issue_id IS NOT NULL MATCH (p:Task {issue_number: $parent_issue_number}) MERGE (p)-[:CONTAINS]->(t) RETURN p AS container } RETURN t, container',\n  parameters: {\n    task_id: $json.task_id,\n    github_issue_id: $json.github_issue_id ?? null,\n    issue_number: $json.issue_number,\n    owner: $json.owner,\n    repo: $json.repo,\n    repository: $json.repository,\n    title: $json.title,\n    description: $json.description,\n    url: $json.url,\n    priority: $json.priority,\n    idempotency_key: $json.idempotency_key,\n    parent_issue_id: $json.parent?.id ?? null,\n    parent_issue_number: $json.parent?.number ?? null,\n    parent_title: $json.parent?.title ?? null\n  }\n} }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        624,
+        32
+      ],
+      "id": "66b32763-fa27-4c0e-881a-03464a2a9d10",
+      "name": "place in Graph RAG1",
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "drkhsZ2ODQrz779v",
+          "name": "Unnamed credential"
+        }
+      },
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "local-agent",
+          "mode": "list",
+          "cachedResultName": "local-agent"
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        1072,
+        320
+      ],
+      "id": "faaf92d4-b701-4362-aa26-1fa14ff496a5",
+      "name": "Local CLI Workaround",
+      "credentials": {
+        "openAiApi": {
+          "id": "VgdudM5IpeHSwtNV",
+          "name": "OpenAI account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:7474/db/af1/query/v2",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {\n  statement: 'MATCH (t:Task {github_id: $task_id}) OPTIONAL MATCH (container)-[:CONTAINS]->(t) OPTIONAL MATCH (container)-[:CONTAINS]->(peer:Task) WHERE peer <> t OPTIONAL MATCH (t)-[:CONTAINS]->(child:Task) RETURN t AS task, container AS parent_or_repository, labels(container) AS container_type, collect(DISTINCT peer) AS peers, collect(DISTINCT child) AS subtasks',\n  parameters: {\n    task_id: $('Loop tasks').item.json.task_id\n  }\n} }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.5,
+      "position": [
+        1232,
+        448
+      ],
+      "id": "26e291cd-e251-4059-8d4b-c2ec44466d56",
+      "name": "Search_Graph_Rag",
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "drkhsZ2ODQrz779v",
+          "name": "Unnamed credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "NCUAYZBLojopyHJA",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/NCUAYZBLojopyHJA",
+          "cachedResultName": "Anything-Factory: Set GitHub Issue Label"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "issueNumber": "={{ $('Filter Approved; sort priority1').item.json.issue_number }}",
+            "label": "Building"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "issueNumber",
+              "displayName": "issueNumber",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            },
+            {
+              "id": "label",
+              "displayName": "label",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        832,
+        32
+      ],
+      "id": "03acdc9a-ec6d-4df9-b21e-d1582b0c5fd5",
+      "name": "Set Label Building"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        -624,
+        -64
+      ],
+      "id": "2c8a3bad-8f2e-4161-9870-3f6a737f4010",
+      "name": "Anything Approved?"
+    },
+    {
+      "parameters": {
+        "toolDescription": "Post a question or comment on the GitHub issue currently being processed. Use this when you need clarification from a human. Write a clear, specific question explaining exactly what information or decision you need. The comment will be posted directly on the issue.",
+        "method": "POST",
+        "url": "={{ 'https://api.github.com/repos/' + $('Loop tasks').item.json.owner + '/' + $('Loop tasks').item.json.repo + '/issues/' + $('Loop tasks').item.json.issue_number + '/comments' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            },
+            {
+              "name": "Authorization",
+              "value": "Bearer "
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { body: $fromAI('comment', 'The question or comment to post on the GitHub issue. Be specific and explain what clarification you need.', 'string') } }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequestTool",
+      "typeVersion": 4.5,
+      "position": [
+        1840,
+        448
+      ],
+      "id": "c69dff1d-7045-42b0-9113-f7fe4b18b64d",
+      "name": "Ask Human on GitHub Issue"
+    },
+    {
+      "parameters": {
+        "url": "={{ 'https://api.github.com/repos/' + $json.owner + '/' + $json.repo + '/issues/' + $json.issue_number + '/comments?per_page=100' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer "
+            },
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "0eea3d59-882f-401e-a081-a49cd3c36762",
+      "name": "Fetch All Issue Comments",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        272,
+        32
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const project = $json.data?.user?.projectV2;\nif (!project) return [];\n\nconst tasks = (project.items?.nodes ?? [])\n    .filter(item => {\n        const content = item.content;\n        const labels = content?.labels?.nodes ?? [];\n\n        return (\n            content?.__typename === \"Issue\" &&\n            content?.repository?.nameWithOwner === \"nikholt1/Anything-Factory\" &&\n            labels.some(label => label.name === \"Approved\")\n        );\n    })\n    .map(item => {\n        const content = item.content;\n        const [owner, repo] = content.repository.nameWithOwner.split(\"/\");\n\n        const priorityField = (item.fieldValues?.nodes ?? []).find(\n            field => field.field?.name === \"Priority\"\n        );\n\n        return {\n            task_id: item.id,\n            github_issue_id: content.id,\n            parent: content.parent,\n            issue_number: Number(content.number),\n            owner,\n            repo,\n            repository: content.repository.nameWithOwner,\n            title: content.title,\n            description: content.body || content.title,\n            url: content.url,\n            priority: Number(priorityField?.number ?? priorityField?.name ?? 5),\n            idempotency_key: `project8:${item.id}`\n        };\n    })\n    .sort((a, b) => b.priority - a.priority);\n\nconst highestPriorityTask = tasks[0];\n\nif (!highestPriorityTask) return [];\n\nreturn [{ json: highestPriorityTask }];"
+      },
+      "id": "5397896d-d9a2-4220-ba1f-d5af2a5bcc9c",
+      "name": "Filter Approved; sort priority1",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        16,
+        32
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const comments = $input.all();\n\nconst formattedComments = comments\n  .map(item => item.json)\n  .filter(comment => comment.body)\n  .map((comment, index) => {\n    const author = comment.user?.login || \"Unknown\";\n    const date = comment.created_at || \"Unknown date\";\n\n    return `Comment ${index + 1} — ${author} (${date}):\\n${comment.body}`;\n  });\n\nconst commentsText = formattedComments.length > 0\n  ? formattedComments.join(\"\\n\\n\")\n  : \"No comments\";\n\nreturn [\n  {\n    json: {\n      comments: commentsText\n    }\n  }\n];"
+      },
+      "id": "f17591e4-eed6-4ea3-b683-892a2d56589e",
+      "name": "Format Issue Comments",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        32
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Start\nEvery 2 minutes fetch the project column Ready for issues with label \"Approved\""
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        -448,
+        -192
+      ],
+      "typeVersion": 1,
+      "id": "654119f2-73be-479b-8f5d-31c57cf4bda5",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "content": "### Preperation Sort\nFind the issue with the highest priority and find all the comments for the issue"
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        80,
+        -176
+      ],
+      "typeVersion": 1,
+      "id": "2296662d-b9ce-4a95-ac13-ab869f0cc0df",
+      "name": "Sticky Note1"
+    },
+    {
+      "parameters": {
+        "content": "### Preperation Format\nFormat the comments into the description, in case there have been questions between refinement and development processes"
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        400,
+        -176
+      ],
+      "typeVersion": 1,
+      "id": "2c88c8cf-f06b-47c3-bed2-c3017e27ec38",
+      "name": "Sticky Note2"
+    },
+    {
+      "parameters": {
+        "content": "### Place in Rag and label\nPlace the new issue or update the issue in the Graph RAG and update the label to \"Building\""
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        688,
+        -176
+      ],
+      "typeVersion": 1,
+      "id": "d8a0c738-6a8b-4381-91b0-67447c5ca6a6",
+      "name": "Sticky Note3"
+    },
+    {
+      "parameters": {
+        "content": "###  Prompt\nPromt the agent with the issue description, ID etc. with the comments formatted into the description noted as \"Comments\""
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        1200,
+        -176
+      ],
+      "typeVersion": 1,
+      "id": "f855a86b-12cb-4903-b1e0-333252dd5567",
+      "name": "Sticky Note4"
+    },
+    {
+      "parameters": {
+        "content": "###  Copilot CLI\nchatGTP format compatible Copilot connection server"
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        816,
+        432
+      ],
+      "typeVersion": 1,
+      "id": "61c1d6dd-2049-42ea-b2d5-c4623b6430a4",
+      "name": "Sticky Note5"
+    },
+    {
+      "parameters": {
+        "content": "###  Search RAG tool\nAllow the agent to search the RAG predefined for the specific Issue, which returns the mother issue and the peers"
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        1152,
+        592
+      ],
+      "typeVersion": 1,
+      "id": "baedd73c-fcf5-4ed9-9e38-297bfdb8c33a",
+      "name": "Sticky Note6"
+    },
+    {
+      "parameters": {
+        "content": "###  Set labels tools\nUses a seperate generic workflow to set the label for the specific issue\n\nIn progress: shows that the agent is actively verified to be building\n\nSet Done: Sets the label to \"Ready for PR\" after branch push\n\nSet waiting for human: sets the label for \"Waiting for human\" on a question posted",
+        "height": 272
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        1456,
+        592
+      ],
+      "typeVersion": 1,
+      "id": "8820c22f-b0ea-415f-8292-c638337a19ea",
+      "name": "Sticky Note7"
+    },
+    {
+      "parameters": {
+        "content": "###  Ask human a question tool\n\nPosts a defined question to the issue, is combined with the \"Set waiting for human\" tool\n\nOnce the agent has posted a comment as a question, the agent sets the label to \"waiting for human\"",
+        "height": 272
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        1760,
+        592
+      ],
+      "typeVersion": 1,
+      "id": "bfec584f-7e9d-457c-b39e-b3f31ad3afa4",
+      "name": "Sticky Note8"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "test trigger": {
+      "main": [
+        [
+          {
+            "node": "Fetch Project 8",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Project 8": {
+      "main": [
+        [
+          {
+            "node": "Filter Approved; sort priority1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set In Progress": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent1",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Waiting for Human": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent1",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Done": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent1",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent1": {
+      "main": [
+        [
+          {
+            "node": "Fetch Project 8",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "place in Graph RAG1": {
+      "main": [
+        [
+          {
+            "node": "Set Label Building",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Local CLI Workaround": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent1",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search_Graph_Rag": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent1",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Label Building": {
+      "main": [
+        [
+          {
+            "node": "AI Agent1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anything Approved?": {
+      "main": [
+        [
+          {
+            "node": "Fetch Project 8",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask Human on GitHub Issue": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent1",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch All Issue Comments": {
+      "main": [
+        [
+          {
+            "node": "Format Issue Comments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Approved; sort priority1": {
+      "main": [
+        [
+          {
+            "node": "Fetch All Issue Comments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Issue Comments": {
+      "main": [
+        [
+          {
+            "node": "place in Graph RAG1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true
+  },
+  "versionId": "6fb26b69-aa55-4d86-8912-f7204478e02d",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "35c60d0bd9d300bf9d32faece1d91cc4f5f64c2d2396e1ddd020e23540819120"
+  },
+  "nodeGroups": [],
+  "id": "9itkkZUwQWXGZYQ9",
+  "tags": []
+}

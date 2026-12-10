@@ -1,0 +1,489 @@
+{
+  "name": "Anything-Factory Task refinement and approval WORKING",
+  "nodes": [
+    {
+      "parameters": {
+        "jsCode": "\nconst project = $json.data?.user?.projectV2;\nif (!project) return [];\n\nconst eligibleLabels = [\"Idea\", \"Approved\"];\n\nreturn (project.items?.nodes ?? [])\n    .filter(item => {\n        const content = item.content;\n        const fields = item.fieldValues?.nodes ?? [];\n        const labels = content?.labels?.nodes ?? [];\n\n        return (\n            content?.__typename === \"Issue\" &&\n            content?.repository?.nameWithOwner === \"nikholt1/Anything-Factory\" &&\n            fields.some(field =>\n                field.field?.name === \"Status\" &&\n                field.name === \"Ready\"\n            ) &&\n            labels.some(label => eligibleLabels.includes(label.name))\n        );\n    })\n    .map(item => {\n        const content = item.content;\n        const fields = item.fieldValues?.nodes ?? [];\n        const labels = content.labels.nodes;\n        const [owner, repo] = content.repository.nameWithOwner.split(\"/\");\n\n        const queue = labels.find(label =>\n            eligibleLabels.includes(label.name)\n        )?.name;\n\n        const priorityField = fields.find(\n            field => field.field?.name === \"Priority\"\n        );\n\n        const rawPriority = priorityField?.number ??\n            Number(priorityField?.name);\n\n        const priority = Number.isFinite(Number(rawPriority))\n            ? Number(rawPriority)\n            : 5;\n\n        return {\n            json: {\n                task_id: item.id,\n                issue_number: Number(content.number),\n                owner,\n                repo,\n                repository: content.repository.nameWithOwner,\n                title: content.title,\n                description: content.body || content.title,\n                priority,\n                queue,\n                idempotency_key: `project8:${item.id}`\n            }\n        };\n    })\n    .sort((a, b) => b.json.priority - a.json.priority)\n    .slice(0, 1);\n"
+      },
+      "id": "96ed6002-73e9-4c89-b3a5-f0b1845da780",
+      "name": "Filter Ready + new; sort priority1",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        0,
+        368
+      ]
+    },
+    {
+      "parameters": {
+        "agentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "2wUNmqkfPPQkv4DN",
+          "cachedResultName": "AF Ollama test"
+        },
+        "message": "={{ $json.description }}{{ $('Format Issue Comments').item.json.comments }}",
+        "advanced": {}
+      },
+      "type": "n8n-nodes-base.messageAnAgent",
+      "typeVersion": 3.1,
+      "position": [
+        752,
+        368
+      ],
+      "id": "14c1c429-73c2-481d-bcea-a809802fe898",
+      "name": "Message an Agent1"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "seconds",
+              "secondsInterval": 59
+            }
+          ]
+        }
+      },
+      "id": "fb7fc1a6-3999-4364-9f40-6c1970615f27",
+      "name": "Any new ideas?1",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        -672,
+        368
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ 'https://api.github.com/repos/nikholt1/Anything-Factory/issues/' + $('Filter Ready + new; sort priority1').item.json.issue_number }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer "
+            },
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {\n  \"body\": $('Message an Agent1').item.json.text\n} }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1552,
+        368
+      ],
+      "id": "35538da0-76c1-46ee-8217-d0f8ba915ede",
+      "name": "Update GitHub Issue Description"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "NCUAYZBLojopyHJA",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/NCUAYZBLojopyHJA",
+          "cachedResultName": "Anything-Factory: Set GitHub Issue Label"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "issueNumber": "={{ $('Filter Ready + new; sort priority1').item.json.issue_number }}",
+            "label": "Ready for approval"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "issueNumber",
+              "displayName": "issueNumber",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            },
+            {
+              "id": "label",
+              "displayName": "label",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1248,
+        368
+      ],
+      "id": "5cf2ccd5-e420-4fc0-88af-fd1d1ae0efb1",
+      "name": "Ready for Approval Label1"
+    },
+    {
+      "parameters": {
+        "url": "={{ 'https://api.github.com/repos/' + $json.owner + '/' + $json.repo + '/issues/' + $json.issue_number + '/comments?per_page=100' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer "
+            },
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "84aa66ba-38b9-4b3b-9cec-2b7bdc37735f",
+      "name": "Fetch All Issue Comments",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        192,
+        368
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const comments = $input.all();\n\nconst formattedComments = comments\n  .map(item => item.json)\n  .filter(comment => comment.body)\n  .map((comment, index) => {\n    const author = comment.user?.login || \"Unknown\";\n    const date = comment.created_at || \"Unknown date\";\n\n    return `Comment ${index + 1} — ${author} (${date}):\\n${comment.body}`;\n  });\n\nconst commentsText = formattedComments.length > 0\n  ? formattedComments.join(\"\\n\\n\")\n  : \"No comments\";\n\nreturn [\n  {\n    json: {\n      comments: commentsText\n    }\n  }\n];"
+      },
+      "id": "257a4103-5012-4938-a5c3-cddf0dac9ef2",
+      "name": "Format Issue Comments",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        368,
+        368
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Start\nFirst fetch all the issues in the project under Ready column",
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        -672,
+        176
+      ],
+      "typeVersion": 1,
+      "id": "d87a79d9-06e3-49b0-be7a-52c091d0fcbf",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "content": "### Preperation Sort\nfilter the list for issues with label \"Idea\" and find the one with the highest priority\n\nGet all the comments for the specific issue",
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        16,
+        176
+      ],
+      "typeVersion": 1,
+      "id": "a026ff53-ec1a-4cc5-b72b-0f07a905ffb1",
+      "name": "Sticky Note1"
+    },
+    {
+      "parameters": {
+        "content": "### Preperation Format and label\nformat comments into the description for the agent\n\nSet the label for the issue to \"Refining\"\n",
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        368,
+        176
+      ],
+      "typeVersion": 1,
+      "id": "be07a1de-5c1e-48cc-b8f9-314e1447860e",
+      "name": "Sticky Note2"
+    },
+    {
+      "parameters": {
+        "content": "### Prompt\nprompt the agent, where the output will be the new description of the issue\n",
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        752,
+        176
+      ],
+      "typeVersion": 1,
+      "id": "464ea793-ae09-4baa-924f-4672ad8f2e08",
+      "name": "Sticky Note3"
+    },
+    {
+      "parameters": {
+        "content": "### Done\nIf the agent successfully outputs a new description, set the label to \"ready for approval\"\n\n",
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        1248,
+        176
+      ],
+      "typeVersion": 1,
+      "id": "73a1a683-d5ec-4bf0-bf5b-ab0422651d6d",
+      "name": "Sticky Note4"
+    },
+    {
+      "parameters": {
+        "content": "### Rewind\nGo back to start to identify if there is other issues with label \"Idea\" highest priority first\n\nIf there are none, end workflow and restart process after 5 minutes\n\n",
+        "color": 4
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        1248,
+        560
+      ],
+      "typeVersion": 1,
+      "id": "fe9d570f-8bee-4f6f-8dcb-e1839f2936e0",
+      "name": "Sticky Note5"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "NCUAYZBLojopyHJA",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/NCUAYZBLojopyHJA",
+          "cachedResultName": "Anything-Factory: Set GitHub Issue Label"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "issueNumber": "={{ $('Filter Ready + new; sort priority1').item.json.issue_number }}",
+            "label": "Refining"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "issueNumber",
+              "displayName": "issueNumber",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            },
+            {
+              "id": "label",
+              "displayName": "label",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        560,
+        368
+      ],
+      "id": "08e9b607-47b2-48ca-adc0-d89115ba57c7",
+      "name": "Label refining on \"idea\""
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.github.com/graphql",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer "
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "{\"query\": \"query { user(login: \\\"nikholt1\\\") { projectV2(number: 8) { items(first: 100) { nodes { id content { __typename ... on Issue { title body number url labels(first: 30) { nodes { name } } repository { nameWithOwner } } } fieldValues(first: 30) { nodes { __typename ... on ProjectV2ItemFieldSingleSelectValue { name field { ... on ProjectV2FieldCommon { name } } } ... on ProjectV2ItemFieldNumberValue { number field { ... on ProjectV2FieldCommon { name } } } } } } } } } }\"}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "fa425ca1-a5d2-4633-8ae6-727700a946bd",
+      "name": "Fetch Project column ready",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -448,
+        368
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Filter Ready + new; sort priority1": {
+      "main": [
+        [
+          {
+            "node": "Fetch All Issue Comments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message an Agent1": {
+      "main": [
+        [
+          {
+            "node": "Ready for Approval Label1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any new ideas?1": {
+      "main": [
+        [
+          {
+            "node": "Fetch Project column ready",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update GitHub Issue Description": {
+      "main": [
+        [
+          {
+            "node": "Fetch Project column ready",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ready for Approval Label1": {
+      "main": [
+        [
+          {
+            "node": "Update GitHub Issue Description",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch All Issue Comments": {
+      "main": [
+        [
+          {
+            "node": "Format Issue Comments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Issue Comments": {
+      "main": [
+        [
+          {
+            "node": "Label refining on \"idea\"",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Label refining on \"idea\"": {
+      "main": [
+        [
+          {
+            "node": "Message an Agent1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Project column ready": {
+      "main": [
+        [
+          {
+            "node": "Filter Ready + new; sort priority1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true
+  },
+  "versionId": "7b4a0d96-1be7-4f78-8228-1fd04dd085eb",
+  "meta": {
+    "instanceId": "35c60d0bd9d300bf9d32faece1d91cc4f5f64c2d2396e1ddd020e23540819120"
+  },
+  "nodeGroups": [],
+  "id": "fZP9dH3U0sYLO28i",
+  "tags": []
+}
