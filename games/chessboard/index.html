@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Chess — Starting Position</title>
+    <title>Chess</title>
     <style>
       :root {
         color-scheme: light;
@@ -47,16 +47,47 @@
         position: relative;
         place-items: center;
         min-width: 0;
+        padding: 0;
+        border: 0;
         color: #29312d;
         background: #efdab5;
+        cursor: pointer;
       }
 
       .square.dark {
         background: #7d9860;
       }
 
+      .square:focus-visible {
+        z-index: 1;
+        outline: 0.2rem solid #245cbe;
+        outline-offset: -0.2rem;
+      }
+
+      .square.selected {
+        box-shadow: inset 0 0 0 0.3rem #e7bd42;
+      }
+
+      .square.legal-move::after {
+        position: absolute;
+        z-index: 0;
+        width: 24%;
+        aspect-ratio: 1;
+        border-radius: 50%;
+        background: #263a2870;
+        content: "";
+      }
+
+      .square.legal-capture::after {
+        width: 72%;
+        border: 0.25rem solid #a93c35b0;
+        background: transparent;
+        box-sizing: border-box;
+      }
+
       .coordinate {
         position: absolute;
+        z-index: 1;
         inset: 0.15rem auto auto 0.2rem;
         font-size: clamp(0.55rem, 2vw, 0.75rem);
         font-weight: 650;
@@ -69,6 +100,8 @@
       }
 
       .piece {
+        position: relative;
+        z-index: 1;
         font-family: "DejaVu Sans", "Noto Sans Symbols 2", sans-serif;
         font-size: clamp(2rem, 11vw, 4.5rem);
         line-height: 1;
@@ -117,9 +150,9 @@
   </head>
   <body>
     <main>
-      <h1>Chess starting position</h1>
-      <p>The board is arranged from the coordinates in <code>initial_board/pieces.txt</code>.</p>
-      <div id="board" class="board" role="grid" aria-label="Chess starting position"></div>
+      <h1>Chess</h1>
+      <p>Select a piece, then select a highlighted square to move it.</p>
+      <div id="board" class="board" role="grid" aria-label="Chess board"></div>
       <div id="status" role="status" aria-live="polite">Loading starting position…</div>
 
       <details id="reference">
@@ -127,104 +160,8 @@
         <img src="./initial_board/initial_board.png" alt="Reference image of the standard chess starting position">
       </details>
 
-      <p class="instructions">If the positions do not load, serve the repository over HTTP and open this page from the server.</p>
+      <p class="instructions">Pawns promote to a queen. Serve the repository over HTTP to load the starting position. To play again, reload the page.</p>
     </main>
-    <script>
-      const pieceSymbols = {
-        "white rook": "♖",
-        "white knight": "♘",
-        "white bishop": "♗",
-        "white queen": "♕",
-        "white king": "♔",
-        "white pawn": "♙",
-        "black rook": "♜",
-        "black knight": "♞",
-        "black bishop": "♝",
-        "black queen": "♛",
-        "black king": "♚",
-        "black pawn": "♟",
-      };
-      const files = "abcdefgh";
-      const board = document.querySelector("#board");
-      const status = document.querySelector("#status");
-      const reference = document.querySelector("#reference");
-
-      function renderBoard(positions) {
-        const squares = new Map(positions.map(({ square, piece }) => [square, piece]));
-        board.replaceChildren();
-
-        for (let rank = 8; rank >= 1; rank--) {
-          for (let fileIndex = 0; fileIndex < files.length; fileIndex++) {
-            const file = files[fileIndex];
-            const coordinate = `${file}${rank}`;
-            const piece = squares.get(coordinate);
-            const square = document.createElement("div");
-            square.className = `square${(fileIndex + rank) % 2 === 1 ? " dark" : ""}`;
-            square.setAttribute("role", "gridcell");
-            square.setAttribute("aria-label", piece ? `${coordinate}, ${piece}` : coordinate);
-
-            if (fileIndex === 0 || rank === 1) {
-              const label = document.createElement("span");
-              label.className = "coordinate";
-              label.setAttribute("aria-hidden", "true");
-              label.textContent = fileIndex === 0 && rank === 1 ? `${rank}${file}` : fileIndex === 0 ? rank : file;
-              square.append(label);
-            }
-
-            if (piece) {
-              const symbol = document.createElement("span");
-              symbol.className = `piece ${piece.split(" ")[0]}`;
-              symbol.setAttribute("aria-hidden", "true");
-              symbol.textContent = pieceSymbols[piece];
-              square.append(symbol);
-            }
-
-            board.append(square);
-          }
-        }
-      }
-
-      function parsePositions(text) {
-        const positions = [];
-        const occupiedSquares = new Set();
-        const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-
-        for (const [index, line] of lines.entries()) {
-          const match = /^(white|black) (rook|knight|bishop|queen|king|pawn) ([a-h][1-8])$/i.exec(line);
-          if (!match) {
-            throw new Error(`Invalid position on line ${index + 1}: ${line}`);
-          }
-
-          const piece = `${match[1].toLowerCase()} ${match[2].toLowerCase()}`;
-          const square = match[3].toLowerCase();
-          if (occupiedSquares.has(square)) {
-            throw new Error(`More than one piece is assigned to ${square}.`);
-          }
-
-          occupiedSquares.add(square);
-          positions.push({ piece, square });
-        }
-
-        return positions;
-      }
-
-      fetch("./initial_board/pieces.txt")
-        .then((response) => {
-          if (!response.ok) {
-            throw new Error(`Could not load pieces.txt (${response.status}).`);
-          }
-          return response.text();
-        })
-        .then((text) => {
-          const positions = parsePositions(text);
-          renderBoard(positions);
-          status.textContent = `${positions.length} pieces loaded from pieces.txt.`;
-        })
-        .catch((error) => {
-          board.hidden = true;
-          reference.open = true;
-          status.textContent = `Unable to render pieces.txt; showing the reference image instead. ${error.message}`;
-        });
-    </script>
+    <script type="module" src="./ui.mjs"></script>
   </body>
 </html>
