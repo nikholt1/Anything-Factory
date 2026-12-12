@@ -3,36 +3,16 @@
   "nodes": [
     {
       "parameters": {
-        "jsCode": "\nconst project = $json.data?.user?.projectV2;\nif (!project) return [];\n\nconst eligibleLabels = [\"Idea\", \"Approved\"];\n\nreturn (project.items?.nodes ?? [])\n    .filter(item => {\n        const content = item.content;\n        const fields = item.fieldValues?.nodes ?? [];\n        const labels = content?.labels?.nodes ?? [];\n\n        return (\n            content?.__typename === \"Issue\" &&\n            content?.repository?.nameWithOwner === \"nikholt1/Anything-Factory\" &&\n            fields.some(field =>\n                field.field?.name === \"Status\" &&\n                field.name === \"Ready\"\n            ) &&\n            labels.some(label => eligibleLabels.includes(label.name))\n        );\n    })\n    .map(item => {\n        const content = item.content;\n        const fields = item.fieldValues?.nodes ?? [];\n        const labels = content.labels.nodes;\n        const [owner, repo] = content.repository.nameWithOwner.split(\"/\");\n\n        const queue = labels.find(label =>\n            eligibleLabels.includes(label.name)\n        )?.name;\n\n        const priorityField = fields.find(\n            field => field.field?.name === \"Priority\"\n        );\n\n        const rawPriority = priorityField?.number ??\n            Number(priorityField?.name);\n\n        const priority = Number.isFinite(Number(rawPriority))\n            ? Number(rawPriority)\n            : 5;\n\n        return {\n            json: {\n                task_id: item.id,\n                issue_number: Number(content.number),\n                owner,\n                repo,\n                repository: content.repository.nameWithOwner,\n                title: content.title,\n                description: content.body || content.title,\n                priority,\n                queue,\n                idempotency_key: `project8:${item.id}`\n            }\n        };\n    })\n    .sort((a, b) => b.json.priority - a.json.priority)\n    .slice(0, 1);\n"
+        "jsCode": "\nconst project = $json.data?.user?.projectV2;\nif (!project) return [];\n\nconst eligibleLabel = \"Idea\";\n\nreturn (project.items?.nodes ?? [])\n    .filter(item => {\n        const content = item.content;\n        const fields = item.fieldValues?.nodes ?? [];\n        const labels = content?.labels?.nodes ?? [];\n\n        return (\n            content?.__typename === \"Issue\" &&\n            content?.repository?.nameWithOwner === \"nikholt1/Anything-Factory\" &&\n            fields.some(field =>\n                field.field?.name === \"Status\" &&\n                field.name === \"Ready\"\n            ) &&\n            labels.some(label => label.name === eligibleLabel)\n        );\n    })\n    .map(item => {\n        const content = item.content;\n        const fields = item.fieldValues?.nodes ?? [];\n        const [owner, repo] = content.repository.nameWithOwner.split(\"/\");\n\n        const priorityField = fields.find(\n            field => field.field?.name === \"Priority\"\n        );\n\n        const rawPriority = priorityField?.number ??\n            Number(priorityField?.name);\n\n        const priority = Number.isFinite(Number(rawPriority))\n            ? Number(rawPriority)\n            : 5;\n\n        return {\n            json: {\n                task_id: item.id,\n                issue_number: Number(content.number),\n                owner,\n                repo,\n                repository: content.repository.nameWithOwner,\n                title: content.title,\n                description: content.body || content.title,\n                priority,\n                queue: eligibleLabel,\n                idempotency_key: `project8:${item.id}`\n            }\n        };\n    })\n    .sort((a, b) => b.json.priority - a.json.priority)\n    .slice(0, 1);\n"
       },
-      "id": "96ed6002-73e9-4c89-b3a5-f0b1845da780",
+      "id": "c8d7f864-6462-4d38-ac5b-8338de5238f8",
       "name": "Filter Ready + new; sort priority1",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        0,
-        368
+        672,
+        192
       ]
-    },
-    {
-      "parameters": {
-        "agentId": {
-          "__rl": true,
-          "mode": "list",
-          "value": "2wUNmqkfPPQkv4DN",
-          "cachedResultName": "AF Ollama test"
-        },
-        "message": "={{ $json.description }}{{ $('Format Issue Comments').item.json.comments }}",
-        "advanced": {}
-      },
-      "type": "n8n-nodes-base.messageAnAgent",
-      "typeVersion": 3.1,
-      "position": [
-        752,
-        368
-      ],
-      "id": "14c1c429-73c2-481d-bcea-a809802fe898",
-      "name": "Message an Agent1"
     },
     {
       "parameters": {
@@ -45,13 +25,13 @@
           ]
         }
       },
-      "id": "fb7fc1a6-3999-4364-9f40-6c1970615f27",
+      "id": "d6231dcf-af67-405b-88ac-6547605e256d",
       "name": "Any new ideas?1",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.4,
       "position": [
-        -672,
-        368
+        0,
+        192
       ]
     },
     {
@@ -77,32 +57,32 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ {\n  \"body\": $('Message an Agent1').item.json.text\n} }}",
+        "jsonBody": "={{ {\n  \"body\": $('AI Agent').item.json.output\n} }}",
         "options": {}
       },
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1552,
-        368
+        2224,
+        192
       ],
-      "id": "35538da0-76c1-46ee-8217-d0f8ba915ede",
+      "id": "b0cec3b3-c760-4a99-bc25-0dd805f7f889",
       "name": "Update GitHub Issue Description"
     },
     {
       "parameters": {
         "workflowId": {
           "__rl": true,
-          "value": "NCUAYZBLojopyHJA",
+          "value": "Ezw6D4EeFSJTLspR",
           "mode": "list",
-          "cachedResultUrl": "/workflow/NCUAYZBLojopyHJA",
+          "cachedResultUrl": "/workflow/Ezw6D4EeFSJTLspR",
           "cachedResultName": "Anything-Factory: Set GitHub Issue Label"
         },
         "workflowInputs": {
           "mappingMode": "defineBelow",
           "value": {
             "issueNumber": "={{ $('Filter Ready + new; sort priority1').item.json.issue_number }}",
-            "label": "Ready for approval"
+            "label": "Ready for Human Approval"
           },
           "matchingColumns": [],
           "schema": [
@@ -113,8 +93,7 @@
               "defaultMatch": false,
               "display": true,
               "canBeUsedToMatch": true,
-              "type": "number",
-              "removed": false
+              "type": "number"
             },
             {
               "id": "label",
@@ -123,8 +102,7 @@
               "defaultMatch": false,
               "display": true,
               "canBeUsedToMatch": true,
-              "type": "string",
-              "removed": false
+              "type": "string"
             }
           ],
           "attemptToConvertTypes": false,
@@ -135,10 +113,10 @@
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.2,
       "position": [
-        1248,
-        368
+        1920,
+        192
       ],
-      "id": "5cf2ccd5-e420-4fc0-88af-fd1d1ae0efb1",
+      "id": "498b3448-1d48-4bd7-8ec5-66d0ee28f040",
       "name": "Ready for Approval Label1"
     },
     {
@@ -169,13 +147,13 @@
           }
         }
       },
-      "id": "84aa66ba-38b9-4b3b-9cec-2b7bdc37735f",
+      "id": "99ed7821-b7c8-4be4-90a0-65e54096ecd3",
       "name": "Fetch All Issue Comments",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        192,
-        368
+        864,
+        192
       ],
       "alwaysOutputData": true
     },
@@ -183,13 +161,13 @@
       "parameters": {
         "jsCode": "const comments = $input.all();\n\nconst formattedComments = comments\n  .map(item => item.json)\n  .filter(comment => comment.body)\n  .map((comment, index) => {\n    const author = comment.user?.login || \"Unknown\";\n    const date = comment.created_at || \"Unknown date\";\n\n    return `Comment ${index + 1} — ${author} (${date}):\\n${comment.body}`;\n  });\n\nconst commentsText = formattedComments.length > 0\n  ? formattedComments.join(\"\\n\\n\")\n  : \"No comments\";\n\nreturn [\n  {\n    json: {\n      comments: commentsText\n    }\n  }\n];"
       },
-      "id": "257a4103-5012-4938-a5c3-cddf0dac9ef2",
+      "id": "d6e2d769-8efd-4b49-851c-19d480456016",
       "name": "Format Issue Comments",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        368,
-        368
+        1040,
+        192
       ]
     },
     {
@@ -199,11 +177,11 @@
       },
       "type": "n8n-nodes-base.stickyNote",
       "position": [
-        -672,
-        176
+        0,
+        0
       ],
       "typeVersion": 1,
-      "id": "d87a79d9-06e3-49b0-be7a-52c091d0fcbf",
+      "id": "94b2499a-3188-4223-995a-d9eead1922b9",
       "name": "Sticky Note"
     },
     {
@@ -213,11 +191,11 @@
       },
       "type": "n8n-nodes-base.stickyNote",
       "position": [
-        16,
-        176
+        688,
+        0
       ],
       "typeVersion": 1,
-      "id": "a026ff53-ec1a-4cc5-b72b-0f07a905ffb1",
+      "id": "bf097fb8-12a0-46fb-ad05-1448fde30abe",
       "name": "Sticky Note1"
     },
     {
@@ -227,11 +205,11 @@
       },
       "type": "n8n-nodes-base.stickyNote",
       "position": [
-        368,
-        176
+        1040,
+        0
       ],
       "typeVersion": 1,
-      "id": "be07a1de-5c1e-48cc-b8f9-314e1447860e",
+      "id": "7c4aafe5-b168-49d3-8921-b0ca596c2afb",
       "name": "Sticky Note2"
     },
     {
@@ -241,11 +219,11 @@
       },
       "type": "n8n-nodes-base.stickyNote",
       "position": [
-        752,
-        176
+        1424,
+        0
       ],
       "typeVersion": 1,
-      "id": "464ea793-ae09-4baa-924f-4672ad8f2e08",
+      "id": "538cd4c4-cac3-45de-ac92-9a00a6124fac",
       "name": "Sticky Note3"
     },
     {
@@ -255,11 +233,11 @@
       },
       "type": "n8n-nodes-base.stickyNote",
       "position": [
-        1248,
-        176
+        1920,
+        0
       ],
       "typeVersion": 1,
-      "id": "73a1a683-d5ec-4bf0-bf5b-ab0422651d6d",
+      "id": "1b7b1be6-be11-4282-9202-970b0ef327c4",
       "name": "Sticky Note4"
     },
     {
@@ -269,20 +247,20 @@
       },
       "type": "n8n-nodes-base.stickyNote",
       "position": [
-        1248,
-        560
+        1920,
+        384
       ],
       "typeVersion": 1,
-      "id": "fe9d570f-8bee-4f6f-8dcb-e1839f2936e0",
+      "id": "9272a076-9ece-45a7-b866-7bbccade89c4",
       "name": "Sticky Note5"
     },
     {
       "parameters": {
         "workflowId": {
           "__rl": true,
-          "value": "NCUAYZBLojopyHJA",
+          "value": "Ezw6D4EeFSJTLspR",
           "mode": "list",
-          "cachedResultUrl": "/workflow/NCUAYZBLojopyHJA",
+          "cachedResultUrl": "/workflow/Ezw6D4EeFSJTLspR",
           "cachedResultName": "Anything-Factory: Set GitHub Issue Label"
         },
         "workflowInputs": {
@@ -322,10 +300,10 @@
       "type": "n8n-nodes-base.executeWorkflow",
       "typeVersion": 1.2,
       "position": [
-        560,
-        368
+        1232,
+        192
       ],
-      "id": "08e9b607-47b2-48ca-adc0-d89115ba57c7",
+      "id": "862cf849-abbd-4b2c-adf6-0b9bc965d3dd",
       "name": "Label refining on \"idea\""
     },
     {
@@ -361,14 +339,68 @@
           }
         }
       },
-      "id": "fa425ca1-a5d2-4633-8ae6-727700a946bd",
+      "id": "d9cceb22-7d27-4521-acb9-02e0ae4fd491",
       "name": "Fetch Project column ready",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        -448,
-        368
+        224,
+        192
       ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.chatInput }}",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        1472,
+        192
+      ],
+      "id": "2d5470b9-9f1e-47a2-823d-a1557126cb6d",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "allam-2-7b",
+          "mode": "list",
+          "cachedResultName": "allam-2-7b"
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        1440,
+        416
+      ],
+      "id": "a0019da0-a0c7-4677-9256-56b2ae587f42",
+      "name": "Qroq model",
+      "credentials": {
+        "openAiApi": {
+          "id": "VX7OryK1Nd0GYD3u",
+          "name": "qroq"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const specification = `\n\n\n\n# Task Specification\n\nStructure the task using the following sections:\n\n**Task title:**\nA clear, concise title.\n\n**Objective:**\nWhat needs to be implemented and why?\n\n**Requirements:**\nA list of the functionality that must be implemented.\n\n**Constraints:**\nRelevant technical limitations, project structure, or implementation rules.\n\n**Acceptance criteria:**\nSpecific conditions that must be met for the task to be considered complete.\n\n**Additional context:**\nRelevant information from the original issue and its comments.\n\nDo not invent requirements. If information is missing, identify what needs clarification.\n`;\n\nconst instructions = `\n# Role\n\nYou are a Task Refinement Agent. Your job is to transform rough GitHub issues into clear, structured specifications that an AI coding agent can implement.\n\n# Instructions\n\n1. Always read the existing GitHub issue comments before refining the task.\n2. Comments may contain additional requirements, corrections, clarifications, or changes to the original task.\n3. If comments request changes, incorporate those changes into the final specification. The latest relevant instructions should take precedence over outdated requirements.\n4. Combine the original issue description and relevant comments into one coherent task.\n5. Follow the Specification Template below.\n6. Do not implement the task or write code. Your only responsibility is to produce the refined specification.\n7. Do not invent requirements, functionality, or technical details that are not supported by the issue or comments.\n8. If requirements conflict or essential information is missing, clearly identify the uncertainty instead of making assumptions.\n9. Write instructions that are specific and actionable for an AI coding agent.\n10. Preserve relevant project context, existing functionality, and technical constraints.\n\n# Specification Template\n\n## Task Title\nA clear and concise title describing the task.\n\n## Objective\nExplain what needs to be implemented and the intended result.\n\n## Requirements\nList the specific functionality and behaviour that must be implemented.\n\n## Constraints\nDescribe relevant technical limitations, project structure, technologies, and implementation rules.\n\n## Acceptance Criteria\nList clear, testable conditions that determine whether the task is complete.\n\n## Additional Context\nInclude relevant information from the original issue and comments that the coding agent needs to understand.\n\n# Output Rules\n\n- Return only the completed task specification.\n- Use Markdown formatting.\n- Be concise, but provide enough detail for the coding agent to work independently.\n- Do not include your own commentary or explain the refinement process.\n- Ensure all requested changes from the comments are reflected in the final specification.\n`;\n\n\nconst issue = $('Filter Ready + new; sort priority1').first().json;\nconst comments = $('Format Issue Comments').first().json.comments;\n\nreturn {\n  chatInput: `\n${instructions}\n${specification}\n\n# Original GitHub Issue\n\n**Title:** ${issue.title}\n\n**Description:**\n${issue.description}\n\n# Existing Comments\n\n${comments}\n`\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1344,
+        192
+      ],
+      "id": "b5842dbe-eebc-4726-8ae6-0e733656187c",
+      "name": "Code in JavaScript"
     }
   ],
   "pinData": {},
@@ -378,17 +410,6 @@
         [
           {
             "node": "Fetch All Issue Comments",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Message an Agent1": {
-      "main": [
-        [
-          {
-            "node": "Ready for Approval Label1",
             "type": "main",
             "index": 0
           }
@@ -454,7 +475,7 @@
       "main": [
         [
           {
-            "node": "Message an Agent1",
+            "node": "Code in JavaScript",
             "type": "main",
             "index": 0
           }
@@ -471,19 +492,52 @@
           }
         ]
       ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Ready for Approval Label1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Qroq model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
     }
   },
   "active": false,
   "settings": {
     "executionOrder": "v1",
-    "binaryMode": "separate",
-    "availableInMCP": true
+    "binaryMode": "separate"
   },
-  "versionId": "7b4a0d96-1be7-4f78-8228-1fd04dd085eb",
+  "versionId": "10b509a6-5d8a-4c48-a4b8-0e3f720edb2f",
   "meta": {
-    "instanceId": "35c60d0bd9d300bf9d32faece1d91cc4f5f64c2d2396e1ddd020e23540819120"
+    "templateCredsSetupCompleted": true,
+    "instanceId": "558d88703fb65b2d0e44613bc35916258b0f0bf983c5d4730c00c424b77ca36a"
   },
   "nodeGroups": [],
-  "id": "fZP9dH3U0sYLO28i",
+  "id": "q2gWyeoUQvaaYsA7",
   "tags": []
 }

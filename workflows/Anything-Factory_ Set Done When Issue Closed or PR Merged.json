@@ -1,0 +1,234 @@
+{
+  "name": "Anything-Factory: Set Done When Issue Closed or PR Merged",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 2
+            }
+          ]
+        }
+      },
+      "id": "72a2f11e-bb58-4c62-8ef9-1d524c8d4043",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        -352,
+        16
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.github.com/graphql",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer "
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "{\"query\":\"query {\\n  user(login: \\\"nikholt1\\\") {\\n    projectV2(number: 8) {\\n      id\\n      fields(first: 50) {\\n        nodes {\\n          ... on ProjectV2SingleSelectField {\\n            id\\n            name\\n            options {\\n              id\\n              name\\n            }\\n          }\\n        }\\n      }\\n      items(first: 100) {\\n        nodes {\\n          id\\n          content {\\n            __typename\\n            ... on Issue {\\n              number\\n              title\\n              state\\n              url\\n              repository {\\n                nameWithOwner\\n              }\\n            }\\n          }\\n          fieldValues(first: 20) {\\n            nodes {\\n              ... on ProjectV2ItemFieldSingleSelectValue {\\n                name\\n                field {\\n                  ... on ProjectV2SingleSelectField {\\n                    id\\n                    name\\n                  }\\n                }\\n              }\\n            }\\n          }\\n        }\\n      }\\n    }\\n  }\\n  repository(owner: \\\"nikholt1\\\", name: \\\"Anything-Factory\\\") {\\n    pullRequests(first: 100, states: MERGED, baseRefName: \\\"main\\\") {\\n      nodes {\\n        number\\n        headRefName\\n        baseRefName\\n        mergedAt\\n        url\\n      }\\n    }\\n  }\\n}\"}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "9bcc5933-053d-4e4f-a579-b324e6f92194",
+      "name": "Fetch Project and Merged PRs",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -128,
+        16
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $json.data ?? $json;\nconst project = data.user?.projectV2;\nif (!project) {\n  throw new Error('Could not find GitHub Project #8. Check the token and project access.');\n}\n\nconst statusField = (project.fields?.nodes ?? [])\n  .find(field => field.name === 'Status');\n\nif (!statusField) {\n  throw new Error('Could not find the Project V2 single-select field named \"Status\".');\n}\n\nconst doneOption = (statusField.options ?? [])\n  .find(option => option.name === 'Done');\n\nif (!doneOption) {\n  throw new Error('Could not find the \"Done\" option in the Project V2 Status field.');\n}\n\nconst mergedPRs = data.repository?.pullRequests?.nodes ?? [];\nconst items = project.items?.nodes ?? [];\n\nreturn items.flatMap(item => {\n  const issue = item.content;\n  if (issue?.__typename !== 'Issue') return [];\n  if (issue.repository?.nameWithOwner !== 'nikholt1/Anything-Factory') return [];\n\n  const statusValue = (item.fieldValues?.nodes ?? [])\n    .find(value => value.field?.name === 'Status');\n\n  // Do not repeatedly update items that are already Done.\n  if (statusValue?.name === 'Done') return [];\n\n  const branch = String(issue.number);\n  const matchingMergedPR = mergedPRs.find(pr =>\n    pr.headRefName === branch &&\n    pr.baseRefName === 'main' &&\n    Boolean(pr.mergedAt)\n  );\n\n  const issueClosed = issue.state === 'CLOSED';\n\n  // An issue is complete if it is closed OR its issue-number branch\n  // has a merged PR targeting main.\n  if (!issueClosed && !matchingMergedPR) return [];\n\n  return [{\n    json: {\n      project_id: project.id,\n      project_item_id: item.id,\n      status_field_id: statusField.id,\n      done_option_id: doneOption.id,\n      issue_number: Number(issue.number),\n      issue_title: issue.title,\n      issue_url: issue.url,\n      completion_reason: issueClosed ? 'Issue closed' : 'PR merged',\n      merged_pr_number: matchingMergedPR?.number ?? null,\n      merged_pr_url: matchingMergedPR?.url ?? null\n    }\n  }];\n});"
+      },
+      "id": "d1e8d079-4118-4507-85d4-09fc7948992f",
+      "name": "Find Completed Issues",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        112,
+        16
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "Ezw6D4EeFSJTLspR",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/Ezw6D4EeFSJTLspR",
+          "cachedResultName": "Anything-Factory: Set GitHub Issue Label"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "issueNumber": "={{ $('Find Completed Issues').item.json.issue_number }}",
+            "label": "Done"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "issueNumber",
+              "displayName": "issueNumber",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            },
+            {
+              "id": "label",
+              "displayName": "label",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        528,
+        16
+      ],
+      "id": "d00c2210-45ee-46ad-bf2a-7713a1fc3380",
+      "name": "Call 'Anything-Factory: Set GitHub Issue Label'"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.github.com/graphql",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer "
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ JSON.stringify({ query: \"mutation UpdateStatusToDone($projectId: ID!, $itemId: ID!, $fieldId: ID!, $optionId: String!) {\\n  updateProjectV2ItemFieldValue(\\n    input: {\\n      projectId: $projectId\\n      itemId: $itemId\\n      fieldId: $fieldId\\n      value: { singleSelectOptionId: $optionId }\\n    }\\n  ) {\\n    projectV2Item {\\n      id\\n    }\\n  }\\n}\", variables: { projectId: $json.project_id, itemId: $json.project_item_id, fieldId: $json.status_field_id, optionId: $json.done_option_id } }) }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "b54de274-5881-4d5c-b7da-f35909982bc2",
+      "name": "Set Project Status to Done",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        320,
+        16
+      ],
+      "disabled": true
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Fetch Project and Merged PRs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Project and Merged PRs": {
+      "main": [
+        [
+          {
+            "node": "Find Completed Issues",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Completed Issues": {
+      "main": [
+        [
+          {
+            "node": "Set Project Status to Done",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Project Status to Done": {
+      "main": [
+        [
+          {
+            "node": "Call 'Anything-Factory: Set GitHub Issue Label'",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "150fec30-f483-4606-808a-48a772f409f1",
+  "meta": {
+    "instanceId": "558d88703fb65b2d0e44613bc35916258b0f0bf983c5d4730c00c424b77ca36a"
+  },
+  "nodeGroups": [],
+  "id": "IkyPFQSuSJWlaqlh",
+  "tags": []
+}

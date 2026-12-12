@@ -1,0 +1,253 @@
+{
+  "name": "Anything-Factory: Detect PR and Set Your QA",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 2
+            }
+          ]
+        }
+      },
+      "id": "26be4205-abbf-49c1-a18e-f9bc18a6f5bf",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        96,
+        -112
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.github.com/graphql",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer "
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "{\"query\":\"query { user(login: \\\"nikholt1\\\") { projectV2(number: 8) { items(first: 100) { nodes { id content { __typename ... on Issue { id title body number url repository { nameWithOwner } } } fieldValues(first: 20) { nodes { ... on ProjectV2ItemFieldSingleSelectValue { name field { ... on ProjectV2SingleSelectField { name } } } } } } } } } }\"}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "731d1885-2b27-4c3b-945c-289c2ea42a58",
+      "name": "Fetch Project Issues",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        336,
+        -112
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const project = $json.data?.user?.projectV2;\nif (!project) return [];\n\nreturn (project.items?.nodes ?? [])\n  .filter(item => {\n    const issue = item.content;\n    if (issue?.__typename !== 'Issue') return false;\n    if (issue.repository?.nameWithOwner !== 'nikholt1/Anything-Factory') return false;\n\n    const status = (item.fieldValues?.nodes ?? [])\n      .find(value => value.field?.name === 'Status')?.name;\n\n    return status === 'Building';\n  })\n  .map(item => {\n    const issue = item.content;\n    const [owner, repo] = issue.repository.nameWithOwner.split('/');\n    return {\n      json: {\n        issue_number: Number(issue.number),\n        issue_title: issue.title,\n        issue_url: issue.url,\n        owner,\n        repo,\n        branch: String(issue.number)\n      }\n    };\n  });"
+      },
+      "id": "6655e30f-c891-444b-a764-7ae0f46032a4",
+      "name": "Filter Building Issues",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        576,
+        -112
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ 'https://api.github.com/repos/' + $json.owner + '/' + $json.repo + '/pulls?state=open&head=' + $json.owner + ':' + $json.branch + '&base=main&per_page=100' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer "
+            },
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "d2ceb649-48df-421d-92f8-f9257afd8fc0",
+      "name": "Find Matching Open PR",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        816,
+        -112
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const candidates = $('Filter Building Issues').all();\nconst responses = $input.all();\nconst ready = [];\n\nfor (let i = 0; i < responses.length; i++) {\n  const candidate = candidates[i]?.json;\n  if (!candidate) continue;\n\n  const payload = responses[i]?.json ?? {};\n  // GitHub's list-pulls endpoint returns an array. Handle both a direct\n  // array response and an object-wrapped response.\n  const prs = Array.isArray(payload)\n    ? payload\n    : Array.isArray(payload.data)\n      ? payload.data\n      : [];\n\n  const matchingPR = prs.find(pr =>\n    pr.state === 'open' &&\n    pr.head?.ref === candidate.branch &&\n    pr.head?.repo?.full_name === `${candidate.owner}/${candidate.repo}` &&\n    pr.base?.ref === 'main'\n  );\n\n  if (!matchingPR) continue;\n\n  ready.push({\n    json: {\n      ...candidate,\n      pull_request_number: matchingPR.number,\n      pull_request_url: matchingPR.html_url,\n      label: 'Your QA'\n    }\n  });\n}\n\nreturn ready;"
+      },
+      "id": "3bbb0d85-8dc9-464e-ae6e-2d989c12bff7",
+      "name": "Keep Issues With Matching PR",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1056,
+        -112
+      ]
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "Ezw6D4EeFSJTLspR",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/Ezw6D4EeFSJTLspR",
+          "cachedResultName": "Anything-Factory: Set GitHub Issue Label"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "issueNumber": "={{ $json.issue_number }}",
+            "label": "Your QA"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "issueNumber",
+              "displayName": "issueNumber",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "number",
+              "removed": false
+            },
+            {
+              "id": "label",
+              "displayName": "label",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "id": "357511af-a5d2-4651-b20a-d203175b8e81",
+      "name": "Set Issue Label to Your QA",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        1296,
+        -112
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Fetch Project Issues",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Project Issues": {
+      "main": [
+        [
+          {
+            "node": "Filter Building Issues",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Building Issues": {
+      "main": [
+        [
+          {
+            "node": "Find Matching Open PR",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Matching Open PR": {
+      "main": [
+        [
+          {
+            "node": "Keep Issues With Matching PR",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Keep Issues With Matching PR": {
+      "main": [
+        [
+          {
+            "node": "Set Issue Label to Your QA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "abfb1d2d-f028-47a5-b769-ea7231ff12a8",
+  "meta": {
+    "instanceId": "558d88703fb65b2d0e44613bc35916258b0f0bf983c5d4730c00c424b77ca36a"
+  },
+  "nodeGroups": [],
+  "id": "Xs2V7DFxGhQW6k0x",
+  "tags": []
+}
