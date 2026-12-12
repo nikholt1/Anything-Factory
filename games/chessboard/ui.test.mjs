@@ -31,7 +31,10 @@ test("scoreboard records checkmate wins and reset starts a new game", async (t) 
     ["#reference", createElement()],
     ["#white-score", createElement()],
     ["#black-score", createElement()],
+    ["#white-material-score", createElement()],
+    ["#black-material-score", createElement()],
     ["#reset-game", createElement()],
+    ["#surrender-game", createElement()],
   ]);
   const originalDocument = globalThis.document;
   const originalFetch = globalThis.fetch;
@@ -54,6 +57,7 @@ test("scoreboard records checkmate wins and reset starts a new game", async (t) 
   const whiteScore = elements.get("#white-score");
   const blackScore = elements.get("#black-score");
   const reset = elements.get("#reset-game");
+  const surrenderButton = elements.get("#surrender-game");
   const clickSquare = (coordinate) => {
     const square = board.children.find((child) =>
       child.attributes.get("aria-label").startsWith(`${coordinate},`)
@@ -68,6 +72,9 @@ test("scoreboard records checkmate wins and reset starts a new game", async (t) 
 
   assert.equal(status.textContent, "White to move");
   assert.equal(reset.disabled, false);
+  assert.equal(surrenderButton.disabled, false);
+  assert.equal(elements.get("#white-material-score").textContent, "39");
+  assert.equal(elements.get("#black-material-score").textContent, "39");
   play("e2", "e4");
   assert.equal(status.textContent, "Black to move");
   assert.equal(whiteScore.textContent, "0");
@@ -75,13 +82,33 @@ test("scoreboard records checkmate wins and reset starts a new game", async (t) 
   reset.click();
   assert.equal(status.textContent, "White to move");
 
+  play("e2", "e4");
+  play("d7", "d5");
+  play("e4", "d5");
+  play("g8", "f6");
+  assert.match(status.textContent, /White is ahead/);
+  assert.equal(elements.get("#white-material-score").textContent, "39");
+  assert.equal(elements.get("#black-material-score").textContent, "38");
+  assert.equal(surrenderButton.disabled, true);
+
+  reset.click();
+  assert.equal(status.textContent, "White to move");
+  surrenderButton.click();
+  assert.equal(status.textContent, "black wins by resignation. white loses.");
+  assert.equal(blackScore.textContent, "1");
+  assert.equal(surrenderButton.disabled, true);
+
+  reset.click();
+  assert.equal(status.textContent, "White to move");
+  assert.equal(blackScore.textContent, "1");
+
   play("f2", "f3");
   play("e7", "e5");
   play("g2", "g4");
   play("d8", "h4");
-  assert.equal(status.textContent, "black wins by checkmate");
+  assert.equal(status.textContent, "black wins by checkmate. white loses.");
   assert.equal(whiteScore.textContent, "0");
-  assert.equal(blackScore.textContent, "1");
+  assert.equal(blackScore.textContent, "2");
 
   reset.click();
   assert.equal(status.textContent, "White to move");
@@ -90,5 +117,5 @@ test("scoreboard records checkmate wins and reset starts a new game", async (t) 
       && !square.attributes.get("aria-label").endsWith(", empty")
   ).length, 32);
   assert.equal(whiteScore.textContent, "0");
-  assert.equal(blackScore.textContent, "1");
+  assert.equal(blackScore.textContent, "2");
 });

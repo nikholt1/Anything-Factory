@@ -1,6 +1,7 @@
 const FILES = "abcdefgh";
 const COLORS = ["white", "black"];
 const PROMOTIONS = ["queen", "rook", "bishop", "knight"];
+const MATERIAL_VALUES = { pawn: 1, knight: 3, bishop: 3, rook: 5, queen: 9, king: 0 };
 
 function otherColor(color) {
   return color === "white" ? "black" : "white";
@@ -65,7 +66,7 @@ function createGame(positions, turn = "white") {
     }
   }
 
-  return { board, turn, enPassantTarget: null };
+  return { board, turn, enPassantTarget: null, surrenderedBy: null };
 }
 
 function isOnBoard(file, rank) {
@@ -311,6 +312,9 @@ function getLegalMoves(state, from) {
 }
 
 function makeMove(state, move) {
+  if (state.surrenderedBy) {
+    throw new Error("The game is already over.");
+  }
   if (!Number.isInteger(move.from) || move.from < 0 || move.from >= 64
       || !Number.isInteger(move.to) || move.to < 0 || move.to >= 64) {
     throw new Error("A move must include valid from and to squares.");
@@ -330,16 +334,59 @@ function getAllLegalMoves(state) {
   );
 }
 
+function getCurrentScores(state) {
+  const scores = { white: 0, black: 0 };
+  for (const piece of state.board) {
+    if (piece) {
+      scores[piece.color] += MATERIAL_VALUES[piece.type];
+    }
+  }
+  return scores;
+}
+
 function getGameStatus(state) {
+  const current_score = getCurrentScores(state);
+  const difference = current_score.white - current_score.black;
+  const leader = difference === 0 ? null : difference > 0 ? "white" : "black";
+  const near_to_win = Math.abs(difference) >= 3 ? leader : null;
+  const status = { current_score, leader, near_to_win };
+
+  if (state.surrenderedBy) {
+    const winner = otherColor(state.surrenderedBy);
+    return {
+      ...status,
+      over: true,
+      check: false,
+      result: `${winner} wins by resignation`,
+      winner,
+      loser: state.surrenderedBy,
+    };
+  }
+
   const check = isInCheck(state, state.turn);
   if (getAllLegalMoves(state).length > 0) {
-    return { over: false, check, result: null };
+    return { ...status, over: false, check, result: null, winner: null, loser: null };
   }
+  const winner = check ? otherColor(state.turn) : null;
   return {
+    ...status,
     over: true,
     check,
-    result: check ? `${otherColor(state.turn)} wins by checkmate` : "Draw by stalemate",
+    result: check ? `${winner} wins by checkmate` : "Draw by stalemate",
+    winner,
+    loser: check ? state.turn : null,
   };
+}
+
+function surrender(state) {
+  const gameStatus = getGameStatus(state);
+  if (gameStatus.over) {
+    throw new Error("The game is already over.");
+  }
+  if (gameStatus.leader === state.turn) {
+    throw new Error("A player who is winning or close to winning cannot surrender.");
+  }
+  return { ...state, surrenderedBy: state.turn };
 }
 
 export {
@@ -350,5 +397,6 @@ export {
   isInCheck,
   makeMove,
   parsePositions,
+  surrender,
   squareToIndex,
 };

@@ -5,6 +5,7 @@ import {
   indexToSquare,
   makeMove,
   parsePositions,
+  surrender,
 } from "./chess.mjs";
 
 const pieceSymbols = {
@@ -27,21 +28,27 @@ const status = document.querySelector("#status");
 const reference = document.querySelector("#reference");
 const whiteScore = document.querySelector("#white-score");
 const blackScore = document.querySelector("#black-score");
+const whiteMaterialScore = document.querySelector("#white-material-score");
+const blackMaterialScore = document.querySelector("#black-material-score");
 const resetButton = document.querySelector("#reset-game");
+const surrenderButton = document.querySelector("#surrender-game");
 let game;
 let initialPositions;
 let selectedSquare = null;
 let selectedMoves = [];
 const scores = { white: 0, black: 0 };
 
-function renderScoreboard() {
+function renderScoreboard(gameStatus) {
   whiteScore.textContent = String(scores.white);
   blackScore.textContent = String(scores.black);
+  whiteMaterialScore.textContent = String(gameStatus.current_score.white);
+  blackMaterialScore.textContent = String(gameStatus.current_score.black);
 }
 
 function renderBoard() {
   const legalTargets = new Set(selectedMoves.map(({ to }) => to));
   const gameStatus = getGameStatus(game);
+  surrenderButton.disabled = gameStatus.over || gameStatus.leader === game.turn;
   board.replaceChildren();
 
   for (let rank = 7; rank >= 0; rank--) {
@@ -90,12 +97,20 @@ function renderBoard() {
   }
 
   if (gameStatus.over) {
-    status.textContent = gameStatus.result;
+    status.textContent = gameStatus.loser
+      ? `${gameStatus.result}. ${gameStatus.loser} loses.`
+      : gameStatus.result;
   } else {
     const side = `${game.turn[0].toUpperCase()}${game.turn.slice(1)}`;
-    status.textContent = `${side} to move${gameStatus.check ? " — check" : ""}`;
+    const lead = gameStatus.leader
+      ? ` — ${gameStatus.leader[0].toUpperCase()}${gameStatus.leader.slice(1)} is ahead`
+      : "";
+    const nearToWin = gameStatus.near_to_win
+      ? ` — ${gameStatus.near_to_win[0].toUpperCase()}${gameStatus.near_to_win.slice(1)} is near to winning`
+      : "";
+    status.textContent = `${side} to move${gameStatus.check ? " — check" : ""}${lead}${nearToWin}`;
   }
-  renderScoreboard();
+  renderScoreboard(gameStatus);
 }
 
 function selectSquare(index) {
@@ -111,8 +126,8 @@ function selectSquare(index) {
     selectedSquare = null;
     selectedMoves = [];
     const gameStatus = getGameStatus(game);
-    if (gameStatus.over && gameStatus.check) {
-      scores[game.turn === "white" ? "black" : "white"]++;
+    if (gameStatus.winner) {
+      scores[gameStatus.winner]++;
     }
     renderBoard();
     if (willPromote && !gameStatus.over) {
@@ -137,6 +152,20 @@ resetButton.addEventListener("click", () => {
     return;
   }
   game = createGame(initialPositions);
+  selectedSquare = null;
+  selectedMoves = [];
+  renderBoard();
+});
+
+surrenderButton.addEventListener("click", () => {
+  if (surrenderButton.disabled) {
+    return;
+  }
+  game = surrender(game);
+  const gameStatus = getGameStatus(game);
+  if (gameStatus.winner) {
+    scores[gameStatus.winner]++;
+  }
   selectedSquare = null;
   selectedMoves = [];
   renderBoard();

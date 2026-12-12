@@ -169,10 +169,16 @@
       <div id="status" role="status" aria-live="polite">Loading starting position…</div>
       <section class="scoreboard" aria-label="Scoreboard">
         <h2>Scoreboard</h2>
-        <p>White wins: <output id="white-score">0</output></p>
-        <p>Black wins: <output id="black-score">0</output></p>
+        <p>White wins: <output id="white-score">0</output>; material:
+          <output id="white-material-score">39</output></p>
+        <p>Black wins: <output id="black-score">0</output>; material:
+          <output id="black-material-score">39</output></p>
       </section>
       <button id="reset-game" type="button" disabled>Reset game</button>
+      <button id="surrender-game" type="button" aria-describedby="surrender-help" disabled>
+        Surrender (you lose; opponent wins)
+      </button>
+      <p id="surrender-help">Surrender is available only when the side to move is not ahead.</p>
 
       <details id="reference">
         <summary>View the starting-position reference image</summary>

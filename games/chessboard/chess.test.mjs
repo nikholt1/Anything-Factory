@@ -8,6 +8,7 @@ import {
   isInCheck,
   makeMove,
   parsePositions,
+  surrender,
   squareToIndex,
 } from "./chess.mjs";
 
@@ -47,6 +48,8 @@ test("a legal capture updates both squares and passes the turn", () => {
   assert.equal(state.board[square("a1")], null);
   assert.deepEqual(state.board[square("a5")], { color: "white", type: "rook", moved: true });
   assert.equal(state.turn, "black");
+  assert.deepEqual(getGameStatus(state).current_score, { white: 5, black: 0 });
+  assert.equal(getGameStatus(state).near_to_win, "white");
 });
 
 test("en passant removes the captured pawn and expires after one reply", () => {
@@ -120,17 +123,54 @@ test("checkmate and stalemate are distinguished", () => {
     ["white king", "f6"], ["white queen", "g7"], ["black king", "h8"],
   ], "black");
   assert.deepEqual(getGameStatus(checkmate), {
+    current_score: { white: 9, black: 0 },
+    leader: "white",
+    near_to_win: "white",
     over: true,
     check: true,
     result: "white wins by checkmate",
+    winner: "white",
+    loser: "black",
   });
 
   const stalemate = game([
     ["white king", "f7"], ["white queen", "g6"], ["black king", "h8"],
   ], "black");
   assert.deepEqual(getGameStatus(stalemate), {
+    current_score: { white: 9, black: 0 },
+    leader: "white",
+    near_to_win: "white",
     over: true,
     check: false,
     result: "Draw by stalemate",
+    winner: null,
+    loser: null,
   });
+});
+
+test("surrender awards the win to the opponent and rejects a leading player", () => {
+  const evenPosition = game([
+    ["white king", "e1"], ["black king", "e8"],
+    ["white rook", "a1"], ["black rook", "a8"],
+  ]);
+  const resigned = surrender(evenPosition);
+  assert.equal(getGameStatus(resigned).result, "black wins by resignation");
+  assert.equal(getGameStatus(resigned).loser, "white");
+  assert.throws(() => surrender(resigned), /already over/);
+  assert.throws(() => move(resigned, "e1", "e2"), /already over/);
+
+  const blackToResign = game([
+    ["white king", "e1"], ["black king", "e8"],
+    ["white queen", "a1"],
+  ], "black");
+  const whiteWins = surrender(blackToResign);
+  assert.equal(getGameStatus(whiteWins).winner, "white");
+  assert.equal(getGameStatus(whiteWins).loser, "black");
+
+  const winningPosition = game([
+    ["white king", "e1"], ["black king", "e8"],
+    ["white queen", "a1"],
+  ]);
+  assert.equal(getGameStatus(winningPosition).near_to_win, "white");
+  assert.throws(() => surrender(winningPosition), /cannot surrender/);
 });
