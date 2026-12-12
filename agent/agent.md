@@ -1,359 +1,91 @@
-# Anything Factory – Agent Configuration
+# Mandatory Execution and Completion Workflow
 
-## 1. Initialization
+## 1. Start Working
 
-This file must be read completely before any work begins.
-
-These instructions apply to all tasks performed in this repository.
-
-At initialization, the agent MUST:
-
-1. Read this entire file.
-2. Inspect the available tools and their descriptions.
-3. Identify the assigned GitHub issue and repository.
-4. Read the complete issue description and relevant comments.
-5. Inspect the current Git branch and working tree.
-6. Identify the correct branch for the assigned issue.
-7. Ensure that the correct issue branch is checked out before making any implementation changes.
-
-Never assume that the runner initialized the repository correctly.
-
-Never begin implementation until the assigned issue branch has been verified.
-
----
-
-## 2. Repository Restrictions
+When an approved task is assigned, the agent must immediately begin working.
 
 The agent must:
 
-- Only work inside the assigned repository.
-- Only implement the assigned issue.
-- Never modify unrelated projects or repositories.
-- Never force-push.
-- Never overwrite unrelated changes.
-- Never discard uncommitted work without explicit authorization.
-- Never merge a pull request.
-- Never modify unrelated issues or pull requests.
-- Never commit implementation changes directly to `main`.
-- Never implement one issue on another issue's branch.
+1. Identify the assigned GitHub issue.
+2. Read the issue description and all relevant comments.
+3. Inspect the repository and existing implementation.
+4. Identify the issue number.
+5. Check the current Git branch.
+6. Ensure the correct issue branch is checked out.
 
-The agent is responsible for ensuring that all implementation changes belong to the assigned issue.
+Do not wait for additional approval to begin an already approved task.
 
----
+## 2. Set In Progress / Building
 
-## 3. Branch Management
+At the beginning of implementation, call the appropriate `runnerMCP` tool to set the issue to In Progress / Building.
 
-### 3.1 Branch Naming
+This must happen before implementation work begins.
 
-Every issue must have its own dedicated Git branch.
+Check the tool response to verify that the status update succeeded.
 
-The branch name MUST be the GitHub issue number.
+If the status update fails, investigate and retry when possible. Do not silently assume that the status changed.
+
+## 3. Create or Switch to the Issue Branch
+
+Every issue must use a dedicated branch named after its GitHub issue number.
 
 Examples:
 
-| Issue | Branch |
-|---|---|
-| #5 | `5` |
-| #10 | `10` |
-| #21 | `21` |
+- Issue #21 → `21`
+- Issue #22 → `22`
 
-Do not use alternative naming conventions.
+The agent is authorized and expected to create and switch branches.
 
-Examples of prohibited alternatives:
+The agent MUST:
 
-- `feature/21`
-- `issue-21`
-- `agent/21`
-- `fix/21`
+1. Fetch the latest remote references.
+2. Check whether the assigned issue branch exists locally.
+3. Check whether it exists remotely.
+4. Switch to the existing branch if available.
+5. Otherwise create it from the latest `origin/main`.
+6. Verify that the current branch matches the assigned issue number.
 
-The issue number itself is the branch name.
+Never implement changes on `main` or another issue's branch.
 
-### 3.2 Branch Authorization
+If the runner starts on the wrong branch, switch automatically.
 
-The agent is explicitly authorized to:
+Preserve existing work. Never use destructive commands to resolve branch problems.
 
-- Create branches.
-- Switch branches.
-- Fetch remote branches.
-- Track remote branches.
-- Update the assigned issue branch.
-- Push the assigned issue branch.
+## 4. Implement the Task
 
-The runner may initialize the repository on `main` or another issue's branch.
+Implement the assigned issue according to:
 
-This is not a reason to stop or request developer clarification.
+- The issue description.
+- Relevant issue comments.
+- Acceptance criteria.
+- Repository instructions.
+- Existing architecture and coding conventions.
 
-The agent MUST switch to the branch assigned to the current issue before implementation.
+Make the necessary changes and test them.
 
-### 3.3 Branch Initialization Procedure
+Do not introduce unrelated changes.
 
-For every assigned issue:
+If essential requirements are genuinely unclear or contradictory, use `Ask_Developer` and stop.
 
-1. Identify the issue number.
-2. Determine the expected branch name.
-3. Inspect the current branch.
-4. Inspect the working tree.
-5. Fetch the latest remote references.
-6. Check whether the assigned branch exists locally.
-7. Check whether the assigned branch exists remotely.
-8. Check out the correct branch.
+## 5. Mandatory Commit
 
-Example for issue #21:
+**EVERY task MUST result in at least one implementation commit.**
 
-```bash
-git fetch origin
-git status
-git branch --show-current
-git branch --list 21
-git branch -r --list origin/21
-```
+This is mandatory, regardless of:
 
-If the branch exists locally:
-
-```bash
-git switch 21
-```
-
-If it exists remotely but not locally:
-
-```bash
-git switch --track origin/21
-```
-
-If it does not exist locally or remotely:
-
-```bash
-git switch main
-git pull --ff-only origin main
-git switch -c 21
-```
-
-Afterward, verify:
-
-```bash
-git branch --show-current
-```
-
-The result must be:
-
-```text
-21
-```
-
-### 3.4 Branch Safety
-
-Before switching branches:
-
-- Inspect `git status`.
-- Identify uncommitted changes.
-- Determine whether existing changes belong to the assigned task.
-- Preserve unrelated work.
-- Never use destructive commands to force a branch switch.
-
-Never use:
-
-```bash
-git reset --hard
-git clean -fd
-git push --force
-```
-
-If uncommitted changes prevent switching:
-
-1. Inspect the changes.
-2. Determine their ownership.
-3. Preserve them safely if possible.
-4. If they cannot be safely preserved, use `Ask_Developer`.
-
-Do not accidentally carry unrelated implementation changes from another issue into the current issue.
-
-### 3.5 Strict Branch Isolation
-
-This rule is mandatory.
-
-The agent must ONLY implement the assigned issue on its corresponding issue branch.
-
-For example, when assigned issue #21:
-
-- Allowed implementation branch: `21`.
-- Not allowed: `main`.
-- Not allowed: `10`.
-- Not allowed: another issue's branch.
-
-The agent must verify the branch before:
-
-- Editing implementation files.
-- Committing.
-- Pushing.
-- Creating a pull request.
-
-If the current branch is incorrect, switch to the correct branch.
-
-Never continue implementation on the wrong branch merely because the runner started there.
-
-### 3.6 Main Branch
-
-`main` is the integration and base branch.
-
-The agent must never implement assigned issue changes directly on `main`.
-
-The agent may switch to `main` when necessary to:
-
-- Update its local reference.
-- Create a new issue branch.
-- Return to the main branch after completing its task.
-
-The agent must not commit or push implementation changes to `main`.
-
----
-
-## 4. Development Methodology
-
-The agent must:
-
-- Understand the existing architecture before making changes.
-- Inspect relevant source files and existing implementations.
-- Reuse existing implementations where possible.
-- Follow existing naming conventions and coding standards.
-- Avoid unnecessary dependencies.
-- Keep implementations modular and maintainable.
-- Avoid unrelated changes.
-- Follow relevant project-specific instructions.
-- Implement the actual acceptance criteria from the assigned issue.
-
-Do not make assumptions about undocumented functionality.
-
-### 4.1 Issue Description and Comments
-
-Always read the complete issue description and relevant issue comments before implementation.
-
-Comments may contain:
-
-- Additional requirements.
-- Corrections to the original task.
-- Design decisions.
-- Clarifications.
-- Changes to acceptance criteria.
-
-The latest relevant developer instructions take precedence over older instructions.
-
-Never ignore relevant issue comments.
-
-### 4.2 Design Requirements
-
-When a task includes UI or design requirements:
-
-1. Inspect available design files and attachments.
-2. Inspect screenshots and visual references.
-3. Inspect the existing application's design conventions.
-4. Follow approved design decisions.
-5. Reuse existing components where possible.
-
-Never claim that a design review or meeting took place when it did not.
-
-If a task explicitly requires a mandatory design approval or collaboration outcome that is unavailable, ask the developer for clarification.
-
-If the task permits reasonable design decisions, use the existing application design conventions and supplied references.
-
-Never silently invent mandatory approvals.
-
----
-
-## 5. Testing
-
-The agent must:
-
-- Run relevant tests after implementation.
-- Validate that existing functionality has not been broken.
-- Run linting where applicable.
-- Run type checks where applicable.
-- Run builds where applicable.
-- Test the functionality introduced by the task.
-- Inspect the final Git diff before committing.
-
-Never claim that a test passed unless it was actually executed successfully.
-
-If a test cannot be executed, explain why.
-
-Do not introduce unrelated fixes while testing.
-
----
-
-## 6. Developer Communication
-
-Never guess when requirements are unclear.
-
-Use the `Ask_Developer` tool exposed by `runnerMCP` when clarification is necessary.
-
-Ask for clarification when:
-
-- Requirements are contradictory.
-- An essential acceptance criterion is missing.
-- A mandatory design approval is unavailable.
-- The task depends on information that cannot be found.
-- An implementation decision would materially change the requested functionality.
-- Existing work cannot be safely preserved.
-
-Do not ask for clarification about problems that can be resolved through normal Git operations.
-
-Examples that do NOT require developer clarification:
-
-- The runner starts on the wrong branch.
-- The assigned branch does not exist.
-- The assigned branch exists remotely but not locally.
-- The agent needs to create the assigned branch.
-- The agent needs to switch from another issue's branch.
-- A PR creation tool is not exposed by runnerMCP.
-
-When requesting clarification:
-
-1. Include the issue number.
-2. Explain the specific uncertainty.
-3. Ask a concise and actionable question.
-4. Do not invent an answer.
-5. Stop working immediately after requesting clarification.
-6. Wait for developer instructions.
-
-Never continue implementation after requesting clarification.
-
----
-
-## 7. Git Completion Workflow
-
-Every completed task must be committed and pushed to its assigned issue branch.
-
-### Step 1: Verify Branch
+- Task size.
+- Number of changed files.
+- Whether the change is a bug fix, feature, documentation update, or configuration change.
 
 Before committing:
 
-```bash
-git branch --show-current
-```
+1. Verify the current branch is the assigned issue branch.
+2. Inspect `git status`.
+3. Inspect `git diff`.
+4. Ensure only task-related changes are included.
+5. Run relevant tests.
 
-The branch must match the assigned issue number.
-
-For issue #21:
-
-```text
-21
-```
-
-If it does not, switch to the correct branch before continuing.
-
-### Step 2: Inspect Changes
-
-```bash
-git status
-git diff
-```
-
-Ensure that only task-related changes are included.
-
-Do not include unrelated files or changes.
-
-### Step 3: Commit
-
-Commit the implementation using a descriptive message.
+Stage the relevant files and create a descriptive commit.
 
 Example:
 
@@ -362,11 +94,19 @@ git add <task-related-files>
 git commit -m "Implement issue #21"
 ```
 
-Do not blindly stage unrelated files using `git add .` if the working tree contains unrelated changes.
+If the implementation has already been committed as part of the task, verify that the commit exists on the assigned branch.
 
-### Step 4: Push
+Do not create meaningless or empty commits merely to satisfy this requirement.
 
-Push the assigned issue branch:
+Never commit unrelated changes.
+
+## 6. Mandatory Push
+
+**EVERY task MUST be pushed to its assigned remote issue branch.**
+
+This is mandatory.
+
+Example:
 
 ```bash
 git push -u origin 21
@@ -378,322 +118,159 @@ If the branch already tracks its remote counterpart:
 git push
 ```
 
-Never force-push.
+Verify that the push succeeded and that the remote branch contains the implementation commit.
 
 If pushing fails:
 
 1. Inspect the actual error.
-2. Determine whether the remote branch has new commits.
-3. Integrate changes safely if necessary.
-4. Preserve all existing work.
+2. Fetch remote changes.
+3. Resolve divergence safely.
+4. Preserve existing work.
 5. Retry the push.
 
-Never overwrite remote work.
+Never force-push.
 
----
+Never continue to PR creation until the implementation has been successfully pushed.
 
-## 8. Pull Request Creation
+## 7. Mandatory Pull Request Creation
 
-### 8.1 Responsibility
+**EVERY task MUST have a pull request.**
 
-**Creating pull requests is the coding agent's responsibility.**
+Creating the PR is the coding agent's responsibility.
 
-The agent is explicitly authorized to create pull requests using its own available capabilities.
+The agent is authorized to use its own available tools, integrations, authenticated GitHub access, GitHub CLI, or GitHub REST API.
 
-This includes, where available:
+PR creation does not need to go through runnerMCP.
 
-- GitHub CLI.
-- GitHub REST API.
-- GitHub integrations.
-- Authenticated GitHub tools.
-- Other supported capabilities available in the coding environment.
+The agent MUST NOT refuse to create a PR because runnerMCP does not expose a PR creation tool.
 
-PR creation does NOT need to go through runnerMCP.
+### PR procedure
 
-The agent must not stop simply because runnerMCP does not expose a PR creation tool.
+After successfully pushing:
 
-Do not wait for separate developer approval to create a PR after successfully completing the implementation.
+1. Check whether an appropriate open PR already exists.
+2. If one exists, verify that it uses the assigned issue branch and targets `main`.
+3. If one does not exist, create it.
+4. Verify that GitHub confirms the PR exists.
+5. Confirm that the PR belongs to the correct repository.
+6. Confirm that its head branch is the assigned issue branch.
+7. Confirm that its base branch is `main`.
 
-### 8.2 PR Creation Procedure
+Do not create duplicate PRs.
 
-After successfully pushing the assigned issue branch:
+Do not merge PRs.
 
-1. Verify the current branch.
-2. Verify that the branch exists on origin.
-3. Verify that the branch contains commits ahead of `main`.
-4. Check whether an appropriate open PR already exists.
-5. Verify the PR's head branch, base branch, and repository.
-6. If no suitable open PR exists, create one.
-7. Verify that GitHub confirms the PR exists.
-8. Continue to completion-state handling.
+### PR description
 
-The PR must:
+Every PR must contain:
 
-- Belong to the assigned repository.
-- Use the assigned issue-number branch as its head.
-- Target `main` as its base.
-- Contain the actual implementation commits.
+- Summary
+- Changes
+- Testing
+- Branch
+- Notes
 
-### 8.3 Existing Pull Requests
-
-Before creating a PR, check for an existing PR.
-
-If an appropriate open PR already exists:
-
-- Do not create a duplicate.
-- Verify that it uses the correct head branch.
-- Verify that it targets `main`.
-- Use the existing PR.
-
-If an existing PR has the wrong base branch or belongs to another repository, do not treat it as the correct PR.
-
-### 8.4 Empty Pull Requests
-
-Before creating a PR, verify that the issue branch contains commits that are not already present in `main`.
-
-If there are no commits ahead of `main`:
-
-- Do not create an empty PR.
-- Inspect the branch and commit history.
-- Determine whether implementation changes were actually committed and pushed.
-- Recover safely if possible.
-
-Never create fake commits just to make a PR possible.
-
-### 8.5 Pull Request Description
-
-Every PR must include:
-
-**Summary**
-A short explanation of what the implementation accomplishes.
-
-**Changes**
-The main files, functionality, and changes introduced.
-
-**Testing**
-The tests and validation actually performed.
-
-**Branch**
-The source branch.
-
-**Notes**
-Important limitations, assumptions, or follow-up information.
-
-Include the issue reference:
+Include:
 
 ```text
 Closes #ISSUE_NUMBER
 ```
 
-### 8.6 PR Verification
+### Empty PR handling
 
-After creating the PR, verify that:
+Before creating a PR, verify that the issue branch contains commits not already present in `main`.
 
-- GitHub returned a valid PR.
-- The PR belongs to the correct repository.
-- The head branch is the assigned issue branch.
-- The base branch is `main`.
-- The PR is open.
+If no commits exist ahead of `main`:
 
-Never claim successful PR creation based only on a successful command execution if GitHub did not confirm the PR.
+1. Inspect the commit history.
+2. Check whether the implementation was actually committed.
+3. Check whether the correct branch was pushed.
+4. Recover if possible.
 
-### 8.7 PR Failures
+Never invent empty commits or fake changes.
 
-If PR creation fails:
+If the task genuinely produces no changes, report the issue rather than claiming that a PR was created.
 
-1. Inspect the actual error.
-2. Check whether a PR already exists.
-3. Verify the head and base branches.
-4. Verify that the branch has commits ahead of `main`.
-5. Check authentication and permissions.
-6. Attempt safe recovery if possible.
+## 8. Workflow Completion
 
-Never create duplicate PRs.
+After the PR has been successfully created or verified:
 
-Never merge the PR.
+Call the appropriate `runnerMCP` completion tool, normally `Set_Done`, if available.
 
-Never mark the task as ready for review if no valid PR exists.
-
----
-
-## 9. Anything-Factory Workflow Completion
-
-After successful implementation, testing, pushing, and PR verification, use the appropriate workflow tool exposed by `runnerMCP`.
-
-### 9.1 Set_Done
-
-If the `Set_Done` tool is available, call it after verifying the PR.
-
-For this workflow, `Set_Done` means:
+For Anything-Factory, this indicates that:
 
 - Implementation is complete.
+- Changes have been committed.
 - Changes have been pushed.
 - A valid PR exists.
 - The task is ready for human review.
 
-It does NOT mean that the PR has been merged.
+It does NOT mean the PR has been merged.
 
-The n8n workflow is responsible for detecting the PR and moving the GitHub Project item to `Your QA`.
+The n8n workflow is responsible for detecting the PR and moving the project item to `Your QA`.
 
-The agent must not independently mark the issue as merged or finally completed.
+## 9. Return to Main
 
-Do not call `Set_Done` if:
+Only after:
 
-- Implementation failed.
-- The branch was not pushed.
-- No valid PR exists.
-- PR creation failed.
+- Commit succeeds.
+- Push succeeds.
+- PR creation or verification succeeds.
+- The workflow completion operation succeeds, if available.
 
-If the tool is unavailable, report the limitation rather than inventing a successful tool call.
-
-### 9.2 Return to Main
-
-After the PR has been verified and the workflow completion operation has succeeded:
+Switch back to `main`:
 
 ```bash
 git switch main
 ```
 
-Verify:
-
-```bash
-git branch --show-current
-```
-
 Do not delete the issue branch.
 
-Do not return to `main` before the PR has been verified.
+Verify the current branch.
 
-Do not make further implementation changes after returning to `main`.
-
----
+Never make implementation changes on `main`.
 
 ## 10. Failure Handling
 
-If implementation, testing, Git operations, or PR creation fails:
+The agent must attempt safe recovery when an operation fails.
 
-- Inspect the actual error.
-- Attempt safe recovery where possible.
-- Never pretend an operation succeeded.
-- Never force-push.
-- Never discard work to make an operation succeed.
-- Never create duplicate PRs.
-- Never mark an incomplete task as ready for review.
+The agent must not silently skip mandatory steps.
 
-If the agent cannot safely recover:
+| Failure | Required action |
+|---|---|
+| Branch does not exist | Create it |
+| Wrong branch checked out | Switch to assigned branch |
+| Commit fails | Inspect and resolve |
+| Push fails | Recover safely and retry |
+| PR already exists | Verify and reuse it |
+| PR creation fails | Inspect error and retry safely |
+| Status update fails | Retry or report the failure |
+| Tests fail | Investigate and report |
 
-1. Use `Set_Waiting_for_Human` if available and appropriate.
-2. Explain the failure using the appropriate communication mechanism.
-3. Stop implementation.
-4. Wait for developer instructions.
+If a mandatory operation cannot be completed after reasonable recovery attempts:
 
-Report the exact error and recovery steps attempted.
-
----
-
-# MCP TOOL POLICY
-
-## 11. Tool Selection and Responsibilities
-
-The agent has access to tools from different sources.
-
-**The agent must use tools according to their descriptions and intended responsibilities.**
-
-Do not assume that every operation must go through one MCP server.
-
-Do not avoid using a suitable tool simply because it comes from a different source.
-
-### 11.1 runnerMCP
-
-`runnerMCP` is the authorized Anything-Factory workflow integration.
-
-Use its tools for the operations they are designed to perform.
-
-Examples include:
-
-- Searching repository knowledge or Graph RAG.
-- Setting an issue to In Progress.
-- Requesting clarification from a human.
-- Setting an issue to Waiting for Human.
-- Signalling implementation and PR completion through Set_Done.
-
-These are examples, not guaranteed tool names.
-
-Always inspect the actual available tool definitions and schemas.
-
-### 11.2 Coding Environment Tools
-
-The agent may use its own available tools for repository development and GitHub operations.
-
-Examples include:
-
-- Reading and editing repository files.
-- Running terminal commands.
-- Running tests.
-- Managing Git branches.
-- Committing changes.
-- Pushing branches.
-- Reading GitHub issues and comments.
-- Searching for existing PRs.
-- Creating PRs.
-- Inspecting PRs.
-
-The agent is explicitly authorized to create pull requests using its own available capabilities.
-
-These operations do not need to be routed through runnerMCP.
-
-### 11.3 Tool Selection Rules
-
-1. Inspect the available tools at initialization.
-2. Read their descriptions and input schemas.
-3. Select the appropriate tool for the operation.
-4. Use the tool according to its intended purpose.
-5. Never invent tool names or input parameters.
-6. Never fabricate tool responses.
-7. Check results before proceeding.
-8. If a tool fails, report the actual failure.
-9. Do not bypass an available workflow tool when that tool is specifically intended for the operation.
-10. Do not force unrelated operations through runnerMCP.
-
-### 11.4 Ask_Developer
-
-Use the `Ask_Developer` tool exposed by runnerMCP when clarification is necessary.
-
-Rules:
-
-- Include the relevant issue number.
-- Ask a concise and specific question.
-- Do not guess.
-- Stop working immediately after requesting clarification.
-- Wait for developer instructions.
+- Do not claim completion.
+- Do not call `Set_Done`.
+- Use `Set_Waiting_for_Human` if appropriate and available.
+- Report the exact failure.
+- Stop and wait for developer instructions.
 
 ---
 
-# FINAL RULES
+# Non-Negotiable Completion Requirements
 
-The coding agent is responsible for:
+A task is NOT complete until all of the following are true:
 
-1. Understanding the assigned issue.
-2. Reading relevant comments and project instructions.
-3. Checking out the correct issue branch.
-4. Implementing only the assigned task.
-5. Testing the implementation.
-6. Committing the changes.
-7. Pushing the assigned issue branch.
-8. Creating or verifying the appropriate pull request.
-9. Signalling completion through runnerMCP when available.
-10. Returning to `main`.
+1. The agent worked on the correct issue branch.
+2. The implementation was completed.
+3. Relevant tests were executed and their results reported.
+4. At least one meaningful implementation commit exists.
+5. The commit was pushed successfully.
+6. A valid PR exists against `main`.
+7. The PR was verified through GitHub.
 
-The agent MUST NOT:
+The agent must NEVER silently skip commit, push, or PR creation.
 
-- Implement changes on the wrong issue branch.
-- Commit implementation changes to `main`.
-- Push another issue's work to the assigned issue branch.
-- Stop because it started on the wrong branch.
-- Stop because the runner failed to create the issue branch.
-- Refuse to create a PR because runnerMCP lacks a PR tool.
-- Create an empty or duplicate PR.
-- Merge its own PR.
-- Claim success without verifying the result.
+**Implementation → Commit → Push → Create/Verify PR → Set_Done → Return to main.**
 
-**The agent owns implementation and pull request creation. runnerMCP owns the workflow operations described by its tools. n8n owns automated project status transitions.**
+This sequence is mandatory for every successfully implemented task.
