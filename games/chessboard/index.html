@@ -6,30 +6,82 @@
     <title>Chess</title>
     <style>
       :root {
-        color-scheme: light;
-        font-family: system-ui, sans-serif;
-        color: #20231f;
-        background: #f5f3ed;
+        color-scheme: dark;
+        font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        color: #f1f1ef;
+        background: #302e2b;
+        --chess-bg: #302e2b;
+        --chess-panel: #262522;
+        --chess-panel-raised: #3b3936;
+        --chess-muted: #a7a6a2;
+        --chess-accent: #81b64c;
+        --chess-light-square: #eeeed2;
+        --chess-dark-square: #769656;
       }
 
       body {
         margin: 0;
-        padding: 2rem 1rem;
+        min-width: 320px;
+        min-height: 100vh;
+        padding: clamp(1rem, 4vw, 2.5rem);
+        box-sizing: border-box;
+        background:
+          radial-gradient(ellipse at 50% 0, #45423d 0, var(--chess-bg) 52rem);
       }
 
       main {
-        width: min(100%, 42rem);
+        width: min(100%, 76rem);
         margin: 0 auto;
       }
 
-      h1 {
-        margin: 0 0 0.4rem;
-        font-size: clamp(1.6rem, 5vw, 2.2rem);
+      .game-header {
+        display: flex;
+        align-items: center;
+        gap: 0.8rem;
+        margin-bottom: 1.5rem;
       }
 
-      p {
-        margin: 0 0 1.25rem;
-        color: #50564f;
+      .brand-mark {
+        display: grid;
+        flex: 0 0 2.8rem;
+        place-items: center;
+        width: 2.8rem;
+        height: 2.8rem;
+        border-radius: 0.8rem;
+        color: #17200f;
+        background: var(--chess-accent);
+        font-size: 1.8rem;
+        line-height: 1;
+      }
+
+      h1 {
+        margin: 0;
+        font-size: clamp(1.35rem, 4vw, 1.8rem);
+        letter-spacing: -0.035em;
+      }
+
+      .game-header p {
+        margin: 0.15rem 0 0;
+        color: var(--chess-muted);
+        font-size: 0.9rem;
+        overflow-wrap: anywhere;
+      }
+
+      .game-layout {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        align-items: start;
+        gap: clamp(1rem, 3vw, 1.5rem);
+      }
+
+      .board-shell {
+        width: 100%;
+        max-width: 44rem;
+        margin: 0 auto;
+        overflow: hidden;
+        border-radius: 0.55rem;
+        background: var(--chess-panel);
+        box-shadow: 0 1.2rem 3.5rem #0005, 0 0.15rem 0.4rem #0003;
       }
 
       .board {
@@ -37,9 +89,7 @@
         grid-template-columns: repeat(8, minmax(0, 1fr));
         overflow: hidden;
         aspect-ratio: 1;
-        border: 0.25rem solid #30372e;
-        border-radius: 0.25rem;
-        box-shadow: 0 0.75rem 2rem #20231f24;
+        width: 100%;
       }
 
       .square {
@@ -49,23 +99,23 @@
         min-width: 0;
         padding: 0;
         border: 0;
-        color: #29312d;
-        background: #efdab5;
+        color: #24231f;
+        background: var(--chess-light-square);
         cursor: pointer;
       }
 
       .square.dark {
-        background: #7d9860;
+        background: var(--chess-dark-square);
       }
 
       .square:focus-visible {
         z-index: 1;
-        outline: 0.2rem solid #245cbe;
+        outline: 0.2rem solid #f7f7f5;
         outline-offset: -0.2rem;
       }
 
       .square.selected {
-        box-shadow: inset 0 0 0 0.3rem #e7bd42;
+        box-shadow: inset 0 0 0 0.3rem #f6f669;
       }
 
       .square.legal-move::after {
@@ -74,13 +124,13 @@
         width: 24%;
         aspect-ratio: 1;
         border-radius: 50%;
-        background: #263a2870;
+        background: #28271d70;
         content: "";
       }
 
       .square.legal-capture::after {
         width: 72%;
-        border: 0.25rem solid #a93c35b0;
+        border: 0.25rem solid #c4483db0;
         background: transparent;
         box-sizing: border-box;
       }
@@ -88,63 +138,169 @@
       .coordinate {
         position: absolute;
         z-index: 1;
-        inset: 0.15rem auto auto 0.2rem;
+        inset: 0.18rem auto auto 0.2rem;
         font-size: clamp(0.55rem, 2vw, 0.75rem);
         font-weight: 650;
         line-height: 1;
-        opacity: 0.7;
+        opacity: 0.82;
       }
 
       .dark .coordinate {
-        color: #f8f5e9;
+        color: #f4f4e8;
       }
 
       .piece {
         position: relative;
         z-index: 1;
         font-family: "DejaVu Sans", "Noto Sans Symbols 2", sans-serif;
-        font-size: clamp(2rem, 11vw, 4.5rem);
+        font-size: clamp(1.65rem, 9vw, 4.5rem);
         line-height: 1;
         user-select: none;
       }
 
       .piece.white {
-        color: #fffdf5;
-        text-shadow: 0 1px 2px #20231f, 1px 0 #20231f, -1px 0 #20231f;
+        color: #fffdf4;
+        filter: drop-shadow(0 1px 1px #27251f) drop-shadow(0 2px 1px #27251f);
       }
 
       .piece.black {
-        color: #20252b;
-        text-shadow: 0 1px 1px #fff8;
+        color: #24231f;
+        filter: drop-shadow(0 1px 1px #fff8);
       }
 
       #status {
         min-height: 1.5em;
-        margin: 0.8rem 0;
-        font-size: 0.9rem;
+        margin: 0;
+        padding: 0.9rem 1rem;
+        border-bottom: 1px solid #ffffff0d;
+        color: #f1f1ef;
+        font-size: 0.95rem;
+        font-weight: 650;
+        overflow-wrap: anywhere;
       }
 
-      .scoreboard {
+      .game-panel {
+        display: grid;
+        gap: 0.85rem;
+        min-width: 0;
+      }
+
+      .player-card,
+      .scoreboard,
+      .game-actions {
+        padding: 1rem;
+        border-radius: 0.55rem;
+        background: var(--chess-panel);
+        box-shadow: 0 0.25rem 0.9rem #0002;
+      }
+
+      .player-card {
         display: flex;
-        align-items: baseline;
-        gap: 1rem;
-        flex-wrap: wrap;
-        margin: 0.8rem 0;
+        align-items: center;
+        gap: 0.75rem;
       }
 
-      .scoreboard h2,
+      .player-token {
+        display: grid;
+        flex: 0 0 2.5rem;
+        place-items: center;
+        width: 2.5rem;
+        height: 2.5rem;
+        border-radius: 50%;
+        color: #252421;
+        background: var(--chess-panel-raised);
+        font-size: 1.4rem;
+      }
+
+      .player-card.white-player .player-token {
+        color: #292824;
+        background: #e8e7e2;
+      }
+
+      .player-card p,
       .scoreboard p {
         margin: 0;
+        color: var(--chess-muted);
+        overflow-wrap: anywhere;
+      }
+
+      .player-card strong {
+        color: #f1f1ef;
+      }
+
+      .scoreboard h2 {
+        margin: 0 0 0.75rem;
+        font-size: 1rem;
+      }
+
+      .score-list {
+        display: grid;
+        gap: 0.65rem;
+      }
+
+      .score-list p {
+        display: flex;
+        justify-content: space-between;
+        gap: 0.75rem;
+        align-items: baseline;
+      }
+
+      output {
+        color: #f1f1ef;
+        font-variant-numeric: tabular-nums;
+        font-weight: 700;
+      }
+
+      button#reset-game {
+        width: 100%;
+        min-height: 2.9rem;
+        padding: 0.7rem 1rem;
+        border: 0;
+        border-radius: 0.45rem;
+        color: #17200f;
+        background: var(--chess-accent);
+        font: inherit;
+        font-weight: 750;
+        cursor: pointer;
+        transition: background-color 120ms ease, transform 120ms ease;
+      }
+
+      button#reset-game:hover:not(:disabled) {
+        background: #91c45d;
+      }
+
+      button#reset-game:active:not(:disabled) {
+        transform: translateY(1px);
+      }
+
+      button#reset-game:focus-visible,
+      summary:focus-visible {
+        outline: 0.2rem solid #f1f1ef;
+        outline-offset: 0.2rem;
+      }
+
+      button#reset-game:disabled {
+        cursor: wait;
+        opacity: 0.65;
+      }
+
+      .game-actions {
+        display: grid;
+        gap: 0.85rem;
       }
 
       details {
-        margin-top: 1.5rem;
+        min-width: 0;
       }
 
       summary {
         width: fit-content;
+        max-width: 100%;
+        color: #d3d2ce;
         cursor: pointer;
-        font-weight: 600;
+        font-size: 0.9rem;
+        font-weight: 650;
+        overflow-wrap: anywhere;
       }
 
       details img {
@@ -152,34 +308,78 @@
         width: min(100%, 32rem);
         height: auto;
         margin-top: 0.75rem;
-        border: 1px solid #d5d0c4;
+        border: 1px solid #ffffff1a;
+        border-radius: 0.3rem;
       }
 
       .instructions {
-        margin-top: 1.25rem;
-        font-size: 0.9rem;
+        margin: 0;
+        color: var(--chess-muted);
+        font-size: 0.85rem;
+        line-height: 1.5;
+        overflow-wrap: anywhere;
+      }
+
+      @media (min-width: 58rem) {
+        .game-layout {
+          grid-template-columns: minmax(0, 1.35fr) minmax(16rem, 0.65fr);
+        }
+
+        .board-shell {
+          margin: 0;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          scroll-behavior: auto !important;
+          transition-duration: 0.01ms !important;
+        }
       }
     </style>
   </head>
   <body>
     <main>
-      <h1>Chess</h1>
-      <p>Select a piece, then select a highlighted square to move it.</p>
-      <div id="board" class="board" role="grid" aria-label="Chess board"></div>
-      <div id="status" role="status" aria-live="polite">Loading starting position…</div>
-      <section class="scoreboard" aria-label="Scoreboard">
-        <h2>Scoreboard</h2>
-        <p>White wins: <output id="white-score">0</output></p>
-        <p>Black wins: <output id="black-score">0</output></p>
-      </section>
-      <button id="reset-game" type="button" disabled>Reset game</button>
-
-      <details id="reference">
-        <summary>View the starting-position reference image</summary>
-        <img src="./initial_board/initial_board.png" alt="Reference image of the standard chess starting position">
-      </details>
-
-      <p class="instructions">Pawns promote to a queen. Serve the repository over HTTP to load the starting position. Reset game to start another match.</p>
+      <header class="game-header">
+        <span class="brand-mark" aria-hidden="true">♞</span>
+        <div>
+          <h1>Chess</h1>
+          <p>Select a piece, then choose a highlighted square.</p>
+        </div>
+      </header>
+      <div class="game-layout">
+        <section class="board-shell" aria-label="Game board">
+          <div id="board" class="board" role="grid" aria-label="Chess board"></div>
+          <div id="status" role="status" aria-live="polite">Loading starting position…</div>
+        </section>
+        <aside class="game-panel" aria-label="Game information">
+          <section class="player-card" aria-label="Black player">
+            <span class="player-token" aria-hidden="true">♟</span>
+            <p><strong>Black</strong><br>Player</p>
+          </section>
+          <section class="scoreboard" aria-label="Scoreboard">
+            <h2>Match score</h2>
+            <div class="score-list">
+              <p>White wins <output id="white-score">0</output></p>
+              <p>Black wins <output id="black-score">0</output></p>
+            </div>
+          </section>
+          <section class="player-card white-player" aria-label="White player">
+            <span class="player-token" aria-hidden="true">♙</span>
+            <p><strong>White</strong><br>Player</p>
+          </section>
+          <div class="game-actions">
+            <button id="reset-game" type="button" disabled>New game</button>
+            <details id="reference">
+              <summary>View starting-position reference</summary>
+              <img src="./initial_board/initial_board.png" alt="Reference image of the standard chess starting position">
+            </details>
+            <p class="instructions">Pawns promote to a queen. Serve the repository over HTTP to load the starting position.</p>
+          </div>
+        </aside>
+      </div>
     </main>
     <script type="module" src="./ui.mjs"></script>
   </body>

@@ -92,3 +92,17 @@ test("scoreboard records checkmate wins and reset starts a new game", async (t) 
   assert.equal(whiteScore.textContent, "0");
   assert.equal(blackScore.textContent, "1");
 });
+
+test("responsive theme preserves a square board and adapts the game panel", async () => {
+  const html = await readFile(new URL("./index.html", import.meta.url), "utf8");
+
+  assert.match(html, /name="viewport"/);
+  assert.match(html, /\.board\s*\{[^}]*aspect-ratio:\s*1;/s);
+  assert.match(html, /\.game-layout\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/s);
+  assert.match(html, /@media\s*\(min-width:\s*58rem\)/);
+  assert.match(
+    html,
+    /grid-template-columns:\s*minmax\(0,\s*1\.35fr\)\s+minmax\(16rem,\s*0\.65fr\)/,
+  );
+  assert.match(html, /overflow-wrap:\s*anywhere/);
+});
