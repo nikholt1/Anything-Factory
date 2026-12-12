@@ -25,9 +25,19 @@ const files = "abcdefgh";
 const board = document.querySelector("#board");
 const status = document.querySelector("#status");
 const reference = document.querySelector("#reference");
+const whiteScore = document.querySelector("#white-score");
+const blackScore = document.querySelector("#black-score");
+const resetButton = document.querySelector("#reset-game");
 let game;
+let initialPositions;
 let selectedSquare = null;
 let selectedMoves = [];
+const scores = { white: 0, black: 0 };
+
+function renderScoreboard() {
+  whiteScore.textContent = String(scores.white);
+  blackScore.textContent = String(scores.black);
+}
 
 function renderBoard() {
   const legalTargets = new Set(selectedMoves.map(({ to }) => to));
@@ -85,6 +95,7 @@ function renderBoard() {
     const side = `${game.turn[0].toUpperCase()}${game.turn.slice(1)}`;
     status.textContent = `${side} to move${gameStatus.check ? " — check" : ""}`;
   }
+  renderScoreboard();
 }
 
 function selectSquare(index) {
@@ -99,8 +110,12 @@ function selectSquare(index) {
     game = makeMove(game, { from: selectedSquare, to: index });
     selectedSquare = null;
     selectedMoves = [];
+    const gameStatus = getGameStatus(game);
+    if (gameStatus.over && gameStatus.check) {
+      scores[game.turn === "white" ? "black" : "white"]++;
+    }
     renderBoard();
-    if (willPromote && !getGameStatus(game).over) {
+    if (willPromote && !gameStatus.over) {
       status.textContent += " — pawn promoted to queen.";
     }
     return;
@@ -117,6 +132,16 @@ function selectSquare(index) {
   renderBoard();
 }
 
+resetButton.addEventListener("click", () => {
+  if (!initialPositions) {
+    return;
+  }
+  game = createGame(initialPositions);
+  selectedSquare = null;
+  selectedMoves = [];
+  renderBoard();
+});
+
 fetch("./initial_board/pieces.txt")
   .then((response) => {
     if (!response.ok) {
@@ -125,7 +150,9 @@ fetch("./initial_board/pieces.txt")
     return response.text();
   })
   .then((text) => {
-    game = createGame(parsePositions(text));
+    initialPositions = parsePositions(text);
+    game = createGame(initialPositions);
+    resetButton.disabled = false;
     renderBoard();
   })
   .catch((error) => {

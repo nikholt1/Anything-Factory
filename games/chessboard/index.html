@@ -124,6 +124,19 @@
         font-size: 0.9rem;
       }
 
+      .scoreboard {
+        display: flex;
+        align-items: baseline;
+        gap: 1rem;
+        flex-wrap: wrap;
+        margin: 0.8rem 0;
+      }
+
+      .scoreboard h2,
+      .scoreboard p {
+        margin: 0;
+      }
+
       details {
         margin-top: 1.5rem;
       }
@@ -154,13 +167,19 @@
       <p>Select a piece, then select a highlighted square to move it.</p>
       <div id="board" class="board" role="grid" aria-label="Chess board"></div>
       <div id="status" role="status" aria-live="polite">Loading starting position…</div>
+      <section class="scoreboard" aria-label="Scoreboard">
+        <h2>Scoreboard</h2>
+        <p>White wins: <output id="white-score">0</output></p>
+        <p>Black wins: <output id="black-score">0</output></p>
+      </section>
+      <button id="reset-game" type="button" disabled>Reset game</button>
 
       <details id="reference">
         <summary>View the starting-position reference image</summary>
         <img src="./initial_board/initial_board.png" alt="Reference image of the standard chess starting position">
       </details>
 
-      <p class="instructions">Pawns promote to a queen. Serve the repository over HTTP to load the starting position. To play again, reload the page.</p>
+      <p class="instructions">Pawns promote to a queen. Serve the repository over HTTP to load the starting position. Reset game to start another match.</p>
     </main>
     <script type="module" src="./ui.mjs"></script>
   </body>
