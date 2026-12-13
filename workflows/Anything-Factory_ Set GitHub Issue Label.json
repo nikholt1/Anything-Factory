@@ -1,0 +1,212 @@
+{
+  "name": "Anything-Factory: Set GitHub Issue Label",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "issueNumber",
+              "type": "number"
+            },
+            {
+              "name": "label"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "9b74156f-5da3-49a4-9561-58b169f5625e",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Support both Webhook and Execute Workflow triggers\nconst input = $json.body ?? $json;\n\nconst issueNumber = Number(input.issueNumber);\nconst label = String(input.label ?? '').trim();\n\nif (!Number.isInteger(issueNumber) || issueNumber < 1) {\n  throw new Error('Invalid GitHub issue number');\n}\n\nif (!label) {\n  throw new Error('Label cannot be empty');\n}\n\nreturn [{\n  json: {\n    owner: 'nikholt1',\n    repo: 'Anything-Factory',\n    issueNumber,\n    label\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "id": "f26b555d-18ef-42ec-95f1-614ee823ed73",
+      "name": "Prepare Request"
+    },
+    {
+      "parameters": {
+        "method": "DELETE",
+        "url": "={{ 'https://api.github.com/repos/' + $json.owner + '/' + $json.repo + '/issues/' + $json.issueNumber + '/labels' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer "
+            },
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        496,
+        0
+      ],
+      "id": "a307978c-74b8-49ef-a9e1-6d91a915779b",
+      "name": "Remove All GitHub Labels"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.github.com/repos/' + $('Prepare Request').first().json.owner + '/' + $('Prepare Request').first().json.repo + '/issues/' + $('Prepare Request').first().json.issueNumber + '/labels' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer "
+            },
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { labels: [$('Prepare Request').first().json.label] } }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        752,
+        0
+      ],
+      "id": "c820d26d-d4b8-4827-aded-3d8ef642f165",
+      "name": "Add GitHub Label"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "91e6b54a-3370-4e14-9027-7435c0737d35",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        -176
+      ],
+      "id": "ffc0b789-807d-4000-ad88-aaabbe85ca89",
+      "name": "From Runner if Agent is Stuck",
+      "webhookId": "91e6b54a-3370-4e14-9027-7435c0737d35"
+    },
+    {
+      "parameters": {
+        "content": "### Start\nwebhook from runner\nor when exectuted by AI agent or refinement workflow",
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        -48,
+        -352
+      ],
+      "typeVersion": 1,
+      "id": "6cd6ad20-518d-4b89-85f1-39cd064c83bc",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "content": "### Set labels\nRemove the current label\nand set the new defined label\n",
+        "color": 5
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        448,
+        -192
+      ],
+      "typeVersion": 1,
+      "id": "0c35f310-26eb-4213-8865-74bd0ff0a768",
+      "name": "Sticky Note1"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Prepare Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Request": {
+      "main": [
+        [
+          {
+            "node": "Remove All GitHub Labels",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Remove All GitHub Labels": {
+      "main": [
+        [
+          {
+            "node": "Add GitHub Label",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "From Runner if Agent is Stuck": {
+      "main": [
+        [
+          {
+            "node": "Prepare Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true
+  },
+  "versionId": "b72cfcb7-9412-41b6-97aa-22a15d95205e",
+  "meta": {
+    "instanceId": "558d88703fb65b2d0e44613bc35916258b0f0bf983c5d4730c00c424b77ca36a"
+  },
+  "nodeGroups": [],
+  "id": "Ezw6D4EeFSJTLspR",
+  "tags": []
+}

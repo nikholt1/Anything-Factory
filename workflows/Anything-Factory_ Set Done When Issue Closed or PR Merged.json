@@ -168,8 +168,33 @@
       "position": [
         320,
         16
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Start\nOn shedule get projects and merged pull requests"
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        -400,
+        -160
       ],
-      "disabled": true
+      "typeVersion": 1,
+      "id": "03b73a52-5dc0-4f90-bde4-61e799a8eaa9",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "content": "### process\nFind the completed issues set the project status to done and set the label to done"
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        224,
+        -160
+      ],
+      "typeVersion": 1,
+      "id": "b4419a75-abd4-4afe-98f8-be39f29018de",
+      "name": "Sticky Note1"
     }
   ],
   "pinData": {},
@@ -224,7 +249,7 @@
     "executionOrder": "v1",
     "binaryMode": "separate"
   },
-  "versionId": "150fec30-f483-4606-808a-48a772f409f1",
+  "versionId": "e01b35ad-dbaa-4000-9723-86a3e49cf3d3",
   "meta": {
     "instanceId": "558d88703fb65b2d0e44613bc35916258b0f0bf983c5d4730c00c424b77ca36a"
   },

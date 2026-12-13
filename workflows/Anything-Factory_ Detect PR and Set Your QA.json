@@ -178,6 +178,48 @@
         1296,
         -112
       ]
+    },
+    {
+      "parameters": {
+        "content": "### start\nStarts the workflow every 2 minutes and fetches issues from GitHub Project #8, including their status, priority, repository and issue details.",
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        96,
+        -288
+      ],
+      "typeVersion": 1,
+      "id": "a1b68be5-8caa-4874-9af3-6e060244f8ce",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "content": "### filter\nFilters the fetched issues to find those in Building status and checks whether each issue has a matching open Pull Request targeting main.",
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        640,
+        -288
+      ],
+      "typeVersion": 1,
+      "id": "a1d7e700-3554-4718-95dc-8ef0e549d785",
+      "name": "Sticky Note1"
+    },
+    {
+      "parameters": {
+        "content": "### Setting\nUpdates the GitHub issue label to Your QA when a matching Pull Request has been found, indicating that the task is ready for human review.",
+        "color": 6
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        1120,
+        -288
+      ],
+      "typeVersion": 1,
+      "id": "34abccac-ce73-4230-ac7c-6e0f4f3f99e6",
+      "name": "Sticky Note2"
     }
   ],
   "pinData": {},
@@ -243,7 +285,7 @@
     "executionOrder": "v1",
     "binaryMode": "separate"
   },
-  "versionId": "abfb1d2d-f028-47a5-b769-ea7231ff12a8",
+  "versionId": "4646712a-fffe-493a-97f9-4e238dd61743",
   "meta": {
     "instanceId": "558d88703fb65b2d0e44613bc35916258b0f0bf983c5d4730c00c424b77ca36a"
   },

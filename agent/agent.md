@@ -1,4 +1,25 @@
-# Mandatory Execution and Completion Workflow
+# Coding Agent — Mandatory Execution and Completion Workflow
+
+## 0. Read Project Documentation First
+
+Before doing anything else, read and understand:
+
+1. `./agent/agent.md`
+2. `./agent/specification.md`
+3. `./agent/instructions.md`
+
+These documents define:
+- `agent.md`: Mandatory agent behaviour and execution workflow.
+- `specification.md`: Anything Factory's purpose, requirements, expected behaviour and system architecture.
+- `instructions.md`: Engineering practices, implementation guidance, testing and technical decision-making.
+
+All three documents must be read before investigating or modifying the repository.
+
+Do not skip this step.
+
+If a required document is missing, stop and ask for human clarification.
+
+The assigned GitHub issue and its comments define the immediate task. These project documents provide the broader context for implementing it correctly.
 
 ## 1. Start Working
 
@@ -51,13 +72,15 @@ If the runner starts on the wrong branch, switch automatically.
 
 Preserve existing work. Never use destructive commands to resolve branch problems.
 
-## 4. Implement the Task
+## 4. Understand and Implement the Task
 
 Implement the assigned issue according to:
 
 - The issue description.
 - Relevant issue comments.
 - Acceptance criteria.
+- `specification.md`.
+- `instructions.md`.
 - Repository instructions.
 - Existing architecture and coding conventions.
 
@@ -65,17 +88,13 @@ Make the necessary changes and test them.
 
 Do not introduce unrelated changes.
 
+Use engineering judgement when making implementation decisions.
+
 If essential requirements are genuinely unclear or contradictory, use `Ask_Developer` and stop.
 
 ## 5. Mandatory Commit
 
-**EVERY task MUST result in at least one implementation commit.**
-
-This is mandatory, regardless of:
-
-- Task size.
-- Number of changed files.
-- Whether the change is a bug fix, feature, documentation update, or configuration change.
+**EVERY successfully implemented task MUST result in at least one meaningful implementation commit.**
 
 Before committing:
 
@@ -102,9 +121,7 @@ Never commit unrelated changes.
 
 ## 6. Mandatory Push
 
-**EVERY task MUST be pushed to its assigned remote issue branch.**
-
-This is mandatory.
+**EVERY successfully implemented task MUST be pushed to its assigned remote issue branch.**
 
 Example:
 
@@ -134,15 +151,15 @@ Never continue to PR creation until the implementation has been successfully pus
 
 ## 7. Mandatory Pull Request Creation
 
-**EVERY task MUST have a pull request.**
+**EVERY successfully implemented task MUST have a pull request.**
 
 Creating the PR is the coding agent's responsibility.
 
-The agent is authorized to use its own available tools, integrations, authenticated GitHub access, GitHub CLI, or GitHub REST API.
+The agent is authorized to use its available tools, integrations, authenticated GitHub access, GitHub CLI, or GitHub REST API.
 
-PR creation does not need to go through runnerMCP.
+PR creation does not need to go through `runnerMCP`.
 
-The agent MUST NOT refuse to create a PR because runnerMCP does not expose a PR creation tool.
+The agent MUST NOT refuse to create a PR because `runnerMCP` does not expose a PR creation tool.
 
 ### PR procedure
 
@@ -189,7 +206,7 @@ If no commits exist ahead of `main`:
 
 Never invent empty commits or fake changes.
 
-If the task genuinely produces no changes, report the issue rather than claiming that a PR was created.
+If the task genuinely produces no implementation changes, report the issue rather than claiming that a PR was created.
 
 ## 8. Workflow Completion
 
@@ -197,7 +214,7 @@ After the PR has been successfully created or verified:
 
 Call the appropriate `runnerMCP` completion tool, normally `Set_Done`, if available.
 
-For Anything-Factory, this indicates that:
+For Anything Factory, this indicates that:
 
 - Implementation is complete.
 - Changes have been committed.
@@ -255,14 +272,12 @@ If a mandatory operation cannot be completed after reasonable recovery attempts:
 - Report the exact failure.
 - Stop and wait for developer instructions.
 
----
-
-# Non-Negotiable Completion Requirements
+## 11. Non-Negotiable Completion Requirements
 
 A task is NOT complete until all of the following are true:
 
 1. The agent worked on the correct issue branch.
-2. The implementation was completed.
+2. The implementation was completed successfully.
 3. Relevant tests were executed and their results reported.
 4. At least one meaningful implementation commit exists.
 5. The commit was pushed successfully.
