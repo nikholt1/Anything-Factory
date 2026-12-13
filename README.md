@@ -5,6 +5,16 @@ and generating creative-writing prompts from knowledge contributed by a
 community. Its longer-term concept includes using natural-language processing
 and language-model services to work with that knowledge.
 
+## Table of Contents
+
+- [Project history, goals, and current status](#project-history-goals-and-current-status)
+- [Repository structure](#repository-structure)
+- [Contributing](#contributing)
+- [Code of conduct](#code-of-conduct)
+- [Human Reviewer Guide](#human-reviewer-guide)
+- [Chess game](#chess-game)
+- [MIT License](#mit-license)
+
 ## Project history, goals, and current status
 
 The project began with the idea of making community-contributed knowledge
@@ -59,3 +69,25 @@ its tests from the repository root with:
 ```sh
 node --test games/chessboard/*.test.mjs
 ```
+
+## MIT License
+
+Copyright (c) 2026 Anything Factory contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
