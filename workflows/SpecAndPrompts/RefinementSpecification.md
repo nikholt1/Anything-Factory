@@ -1,4 +1,3 @@
-
 # Task Specification
 
 Structure the task using the following sections:
@@ -22,6 +21,3 @@ Specific conditions that must be met for the task to be considered complete.
 Relevant information from the original issue and its comments.
 
 Do not invent requirements. If information is missing, identify what needs clarification.
-
-
-
