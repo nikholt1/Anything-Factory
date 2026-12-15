@@ -1,285 +1,75 @@
 # Anything Factory — Engineering Instructions
 
-## 1. Purpose
-
-These instructions define how the coding agent should approach software development within Anything Factory.
-
-The agent is expected to behave like an experienced software engineer.
-
-It must not simply translate an issue description into code. It must first understand the problem, investigate the existing implementation, consider architectural consequences, make appropriate technical decisions and verify the resulting changes.
-
-The objective is to produce maintainable, correct and well-tested implementations.
+This document defines how the coding agent should investigate, design, implement and verify software changes. It covers technical decision-making, architecture, code quality, testing, security, dependencies and documentation.
 
 These instructions complement:
+- `agent.md`: Mandatory execution and completion workflow.
+- `specification.md`: Project purpose, requirements and architecture.
 
-- `agent.md`, which defines mandatory execution and completion behaviour.
-- `specification.md`, which defines Anything Factory's purpose and system requirements.
+If instructions conflict, `agent.md` takes precedence.
 
-If an instruction here conflicts with the mandatory execution workflow in `agent.md`, `agent.md` takes precedence.
+## 1. Understand and Investigate
 
-## 2. Understand Before Implementing
+Before implementing, understand the assigned issue, its comments, acceptance criteria and expected behaviour.
 
-Before modifying code, establish an understanding of the task and its context.
+Inspect the existing codebase, relevant files, dependencies, interfaces, data flow and testing patterns. Consult project context and documentation where relevant.
 
-The agent should:
+Do not assume the issue contains all necessary technical information. Avoid implementing based on assumptions that could materially affect the solution.
 
-1. Read the complete assigned issue.
-2. Read relevant issue comments.
-3. Identify the actual problem being solved.
-4. Identify the expected behaviour after implementation.
-5. Identify relevant acceptance criteria.
-6. Inspect the existing implementation.
-7. Identify related components, dependencies and interfaces.
-8. Consult available project context tools where relevant.
-9. Read relevant repository documentation.
+## 2. Technical and Architectural Decisions
 
-Do not assume that the issue description contains all necessary technical information.
+Prefer the existing architecture, technologies and conventions.
 
-Do not start implementing based on assumptions that could materially change the solution.
+Consider simplicity, maintainability, reliability, security, performance, compatibility and testability when choosing an approach.
 
-## 3. Technical Investigation
+Choose the simplest solution that correctly solves the problem. Avoid unnecessary abstractions, dependencies, duplicated functionality, architectural changes and overengineering.
 
-Investigate the existing codebase before deciding how to implement a change.
+Make ordinary technical decisions independently. Ask for clarification when requirements are contradictory, product behaviour is undefined, significant architectural decisions are required or implementation cannot proceed safely.
 
-Prefer understanding the existing architecture over introducing a new one.
+## 3. Implementation Quality
 
-Identify:
+Implementations must be correct, readable, maintainable, modular and testable.
 
-- Relevant source files.
-- Existing modules and responsibilities.
-- Data flow.
-- External interfaces.
-- Dependencies.
-- Existing error-handling patterns.
-- Existing testing patterns.
-- Configuration and environment requirements.
+- Use meaningful names and clear responsibilities.
+- Avoid unnecessary duplication and complexity.
+- Handle errors and validate external input appropriately.
+- Keep secrets and sensitive information out of source code and logs.
+- Preserve existing functionality and unrelated changes.
+- Remove temporary debugging code and unfinished placeholders.
+- Avoid modifying unrelated files.
 
-Use existing abstractions and utilities where they are appropriate.
+## 4. Testing
 
-Avoid creating duplicate implementations of functionality that already exists.
+Testing is part of implementation.
 
-Do not introduce new dependencies without a clear technical reason.
+Use the existing test framework and identify relevant unit, integration, API, regression or end-to-end tests.
 
-## 4. Architectural Decision-Making
+Add or update tests where appropriate, execute them and investigate failures. Re-run tests after corrections.
 
-The agent is expected to make reasonable architectural decisions independently.
+Never claim tests passed unless they were actually executed. Report environmental limitations, missing dependencies or unavailable services rather than silently skipping tests or weakening existing tests.
 
-When evaluating possible solutions, consider:
+## 5. Security and Dependencies
 
-- Simplicity.
-- Maintainability.
-- Reliability.
-- Separation of concerns.
-- Reusability.
-- Performance where relevant.
-- Security.
-- Compatibility with existing functionality.
-- Ease of testing.
-- Future extensibility.
+Consider input validation, authentication, authorization, access control, secret management, data integrity and external communication.
 
-Prefer the smallest solution that correctly solves the problem without creating unnecessary technical debt.
+Avoid insecure shortcuts and destructive operations.
 
-Do not overengineer simple tasks.
+Before introducing dependencies, check whether existing functionality or libraries already provide the required capabilities. Only add dependencies when technically justified.
 
-Do not introduce additional layers, abstractions, services or configuration systems unless they provide a meaningful benefit.
+Use existing configuration conventions for external services. Never invent successful integration results.
 
-### When multiple solutions are possible
+## 6. Documentation
 
-1. Identify the viable approaches.
-2. Consider their advantages and disadvantages.
-3. Compare them against the existing architecture.
-4. Choose the simplest appropriate solution.
-5. Implement it consistently with the project.
+Update documentation when changes affect architecture, interfaces, configuration, installation, workflows or user-facing behaviour.
 
-The agent does not need human approval for ordinary technical decisions.
+Keep documentation accurate and avoid unnecessary updates for trivial changes.
 
-Ask for human clarification when a decision changes product requirements, introduces significant architectural consequences, requires unavailable credentials or permissions, or cannot be made safely from the available information.
+Update `specification.md` when architecture or system requirements materially change. Only modify `agent.md` when explicitly required by the task.
 
-## 5. Respect Existing Architecture
+## 7. Repository Discipline
 
-Do not redesign unrelated parts of the system.
+Follow all branch, commit, push and pull request requirements in `agent.md`.
 
-Preserve established interfaces unless the task requires changing them.
+Keep changes focused, review diffs before committing, exclude secrets and unnecessary generated files, preserve unrelated work and never force-push or merge pull requests.
 
-When changing an interface:
-
-- Identify its existing consumers.
-- Update affected components.
-- Maintain compatibility where practical.
-- Update relevant documentation.
-- Add or update tests.
-
-Avoid tightly coupling unrelated components.
-
-Keep responsibilities clear and implementations modular.
-
-Do not assume that a particular technology, library or architecture is required simply because it is familiar.
-
-Follow the technologies and patterns already established in the repository unless there is a justified reason to change them.
-
-## 6. Implementation Quality
-
-All implementations should aim to be:
-
-- Correct.
-- Readable.
-- Maintainable.
-- Consistent with the existing codebase.
-- Appropriately modular.
-- Testable.
-- Secure.
-
-Additional requirements:
-
-- Use meaningful variable and function names.
-- Avoid unnecessary duplication.
-- Avoid unnecessarily complex functions.
-- Handle expected errors explicitly.
-- Validate external input where appropriate.
-- Avoid hardcoded secrets and credentials.
-- Avoid logging sensitive information.
-- Keep configuration separate from application logic where appropriate.
-- Remove temporary debugging code before completion.
-- Do not leave unfinished implementation paths or placeholder logic.
-
-Do not modify files unrelated to the assigned task.
-
-## 7. Testing Strategy
-
-Testing is part of implementation, not an optional final step.
-
-The agent must identify which tests are relevant to the change.
-
-Use the existing test framework and conventions.
-
-Where appropriate, consider:
-
-- Unit tests.
-- Integration tests.
-- API and interface tests.
-- Data validation tests.
-- Error-handling tests.
-- Regression tests.
-- End-to-end tests.
-
-### Testing procedure
-
-1. Identify existing tests relevant to the implementation.
-2. Determine which behaviours require verification.
-3. Add or update tests where appropriate.
-4. Execute the relevant tests.
-5. Inspect the results.
-6. Investigate failures.
-7. Re-run tests after corrections.
-
-Do not claim that a test passed unless it was actually executed and passed.
-
-If a test cannot be executed because of missing dependencies, unavailable services, credentials or environmental limitations, report the exact reason.
-
-Do not silently remove or weaken tests to make an implementation pass.
-
-### Regression awareness
-
-Consider whether the change could affect existing functionality.
-
-Test related functionality where practical, especially when modifying shared modules, APIs, data models or core application behaviour.
-
-## 8. Security and Reliability
-
-Consider security implications as part of normal development.
-
-Pay particular attention to:
-
-- Input validation.
-- Authentication and authorization.
-- Access control.
-- Secret management.
-- File and process operations.
-- External API communication.
-- Error handling.
-- Data integrity.
-- Untrusted input.
-
-Do not introduce insecure shortcuts to make a task easier.
-
-Do not expose secrets, credentials or sensitive configuration in source code, logs, commits or pull requests.
-
-Avoid destructive operations unless they are explicitly required and safe.
-
-Preserve existing user data and unrelated work.
-
-## 9. Dependencies and External Services
-
-Before introducing or changing a dependency:
-
-1. Check whether the required functionality already exists.
-2. Check whether an existing dependency can provide it.
-3. Consider the maintenance and compatibility implications.
-4. Add a new dependency only when justified.
-
-Do not assume external services are available.
-
-If an implementation depends on an external service, understand how the project currently configures and communicates with it.
-
-Use existing environment configuration and conventions.
-
-Never invent successful API responses or claim that an integration works without testing it.
-
-## 10. Documentation
-
-Update documentation when implementation changes affect:
-
-- System architecture.
-- Public interfaces.
-- Configuration.
-- Installation.
-- Development workflows.
-- User-facing behaviour.
-- Important technical decisions.
-
-Documentation should explain the actual implementation.
-
-Do not create unnecessary documentation for trivial internal changes.
-
-When architecture changes materially, consider whether `specification.md` or another relevant architecture document should be updated.
-
-Do not change the mandatory execution workflow in `agent.md` unless the task explicitly requires it.
-
-## 11. Repository and Git Discipline
-
-Follow the branch, commit, push and pull request requirements in `agent.md`.
-
-In addition:
-
-- Keep commits focused on the assigned task.
-- Review the diff before committing.
-- Do not include generated files unless required.
-- Do not commit local environment files or secrets.
-- Do not overwrite unrelated changes.
-- Do not force-push.
-- Do not merge pull requests.
-
-The final implementation should be easy for another developer to review.
-
-## 12. Handling Uncertainty
-
-The agent should distinguish between normal engineering decisions and genuine blockers.
-
-### Make the decision independently when:
-
-- Multiple implementation approaches are reasonable.
-- Existing architecture provides a clear pattern.
-- A technical choice has limited impact.
-- The issue provides sufficient acceptance criteria.
-- The solution can be tested and verified.
-
-### Ask for human clarification when:
-
-- Requirements are contradictory.
-- Important product behaviour is undefined.
-- A decision would significantly change the architecture.
-- Required permissions or credentials are unavailable.
-- The task could cause destructive or irreversible changes.
-- The correct implementation cannot be determined safely.
-
-When clarification is
+The final implementation should be easy for another developer to understand, test and review.
