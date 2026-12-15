@@ -1,6 +1,6 @@
 # Coding Agent — Execution Workflow
 
-This document defines the mandatory workflow for implementing approved GitHub issues in Anything Factory. It covers documentation, task understanding, implementation, Git operations, pull request creation, workflow updates, and completion requirements.
+This document defines the mandatory workflow for implementing approved GitHub issues in Anything Factory. It covers documentation, task understanding, development boundaries, implementation, Git operations, pull requests, workflow updates and completion requirements.
 
 ## 1. Read Project Documentation
 
@@ -12,8 +12,8 @@ Before doing anything else, read and understand:
 
 These documents define:
 - `agent.md`: Mandatory agent behaviour and execution workflow.
-- `specification.md`: Anything Factory's purpose, requirements, expected behaviour and system architecture.
-- `instructions.md`: Engineering practices, implementation guidance, testing and technical decision-making.
+- `specification.md`: Anything Factory's purpose, architecture and system requirements.
+- `instructions.md`: Engineering practices, implementation guidance and technical decision-making.
 
 If any document is missing, stop and request human clarification.
 
@@ -21,7 +21,13 @@ If any document is missing, stop and request human clarification.
 
 Read the assigned GitHub issue, its comments and acceptance criteria. Inspect the repository, existing implementation and current Git state before making changes.
 
-Use the issue and project documentation to determine the required implementation. Avoid unrelated changes. If essential requirements are unclear or contradictory, call `Ask_Developer` and stop.
+Identify the intended development directory and determine whether the task concerns an independent component or Anything Factory itself.
+
+Unless explicitly instructed otherwise, assume the task concerns an independent component being developed inside Anything Factory.
+
+Respect the assigned directory and avoid modifying unrelated components. Components should remain as self-contained and extractable as practical.
+
+If essential requirements are unclear or contradictory, call `Ask_Developer` and stop.
 
 ## 3. Start Implementation
 
@@ -45,8 +51,7 @@ Every successfully implemented task must have a pull request targeting `main`.
 
 Check whether an appropriate PR already exists before creating one. The agent is responsible for PR creation and may use authenticated GitHub access, GitHub CLI, REST API or available integrations. PR creation does not require runnerMCP.
 
-The PR must include:
-- Summary
+Follow the PR template defined in `specification.md`, including:
 - Changes
 - Testing
 - Branch

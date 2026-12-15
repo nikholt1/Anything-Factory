@@ -1,89 +1,98 @@
 # Anything Factory — System Specification
 
-This document defines Anything Factory's purpose, architecture, components, responsibilities and expected behaviour. It describes what the system does, how its components interact and what constitutes a successful task execution.
+This document defines Anything Factory's purpose, architecture, components, responsibilities and expected behaviour. It describes the development environment, how its components interact and what constitutes a successful task execution.
 
 ## 1. Purpose
 
-Anything Factory is an automated software development system that turns approved GitHub issues into implemented, tested and reviewable code changes.
+Anything Factory is an automated software development environment where a coding agent develops independent software components within a shared repository.
 
-Its objective is to automate software development while maintaining human control over requirements, priorities, code review and merging.
+The purpose is to build applications, tools and features inside designated project folders while using Anything Factory's infrastructure, automation and development capabilities.
 
-## 2. System Architecture
+Each component should be developed so it can eventually be extracted from Anything Factory and operate independently.
+
+For example, a chess game developed inside `./games/chessboard/` should contain everything necessary for the game to function independently of Anything Factory once extracted.
+
+Anything Factory provides the development environment; it is not necessarily part of the final product.
+
+## 2. Development Structure and Boundaries
+
+Every task must specify or establish its intended development environment, typically a directory within the repository.
+
+The coding agent must respect that boundary:
+
+- Work within the assigned directory.
+- Keep component-specific code, assets and dependencies together where practical.
+- Avoid modifying unrelated components or directories.
+- Reuse shared resources only when appropriate.
+- Avoid introducing unnecessary dependencies on Anything Factory itself.
+
+Components should maintain clear boundaries and remain as self-contained as reasonably possible.
+
+The goal is to make individual components portable, reusable and independently executable.
+
+## 3. System Architecture
 
 Anything Factory consists of the following components:
 
 - **GitHub:** Stores source code, issues, branches, commits and pull requests.
 - **GitHub Projects:** Organises tasks, priorities and workflow statuses.
-- **n8n:** Orchestrates automation, selects tasks, starts agent executions and manages workflow transitions.
-- **Coding Agent:** Investigates repositories, makes technical decisions, implements changes and executes tests.
-- **Copilot CLI:** Provides the runtime for executing the coding agent.
-- **MCP / runnerMCP:** Provides tools for retrieving project context, updating task statuses and communicating with Anything Factory.
-- **Graph Retrieval:** Provides additional context through relationships between issues, dependencies and historical project information.
+- **n8n:** Orchestrates automation and manages task execution.
+- **Coding Agent:** Investigates, designs, implements and tests components.
+- **Copilot CLI:** Provides the coding agent runtime.
+- **MCP / runnerMCP:** Provides tools for communication with Anything Factory.
+- **Graph Retrieval:** Provides additional context through relationships between issues, dependencies and project history.
 
-Each component should maintain its own responsibilities and communicate through established interfaces.
+These components provide the infrastructure for developing independent software projects.
 
-## 3. Task Lifecycle
-
-The intended workflow is:
+## 4. Task Lifecycle
 
 1. Tasks are created or refined as GitHub issues.
 2. Tasks are reviewed and approved.
-3. n8n selects eligible tasks according to priority.
-4. The coding agent receives the issue and relevant project context.
+3. n8n selects eligible tasks.
+4. The coding agent receives the issue and its assigned development directory.
 5. The agent investigates, implements and tests the solution.
 6. Changes are committed and pushed to an issue-specific branch.
 7. A pull request is created or verified.
 8. The task is marked ready for human review.
-9. A human reviews and decides whether to merge the pull request.
+9. A human reviews and decides whether to merge.
 
-Successful implementation does not imply automatic acceptance or merging.
+## 5. Implementation Requirements
 
-## 4. Implementation Requirements
+Every successful implementation must:
+- Satisfy the assigned issue.
+- Respect its designated development directory.
+- Follow existing architecture and conventions.
+- Maintain component independence where practical.
+- Include relevant tests and reported results.
+- Have a meaningful commit and verified push.
+- Have a pull request targeting `main`.
 
-Every successfully implemented task must:
-- Satisfy the assigned issue's requirements.
-- Respect existing architecture and repository conventions.
-- Include relevant tests and reported test results.
-- Have a meaningful implementation commit.
-- Be pushed to the correct issue branch.
-- Have a verified pull request targeting `main`.
+All operations must be verified.
 
-All operations must be verified. Failed operations must not be reported as successful.
-
-## 5. Pull Request Template
+## 6. Pull Request Template
 
 Every pull request must follow this structure:
 
 **Changes**
-- Describe the implemented functionality.
-- Identify important modified or added files.
+- Describe implemented functionality and important files.
 
 **Testing**
-- List executed tests and their results.
-- Report relevant verification commands.
+- List executed tests and results.
 
 **Branch**
-- Include the issue branch and its GitHub URL.
+- Include the issue branch and GitHub URL.
 
 **Notes**
-- Include relevant limitations, implementation decisions or usage instructions.
+- Include relevant limitations, decisions or usage instructions.
 
-End every pull request with:
+End with:
 
 `Closes #ISSUE_NUMBER`
 
-The description must accurately reflect the actual implementation and executed tests.
+## 7. Architecture Principles and Boundaries
 
-## 6. Architecture Principles and Boundaries
+Anything Factory prioritises separation of responsibilities, component independence, portability, extensibility, traceability, reliability and human oversight.
 
-Anything Factory should prioritise:
-
-- **Separation of responsibilities:** Components have clearly defined roles.
-- **Extensibility:** New tools, workflows and repositories can be introduced.
-- **Traceability:** Issues, branches, commits and pull requests remain connected.
-- **Reliability:** Failures are handled explicitly and operations are verified.
-- **Human oversight:** Requirements, review and merging remain under human control.
-
-The coding agent must not merge pull requests, bypass approval requirements or modify unrelated repositories.
+The coding agent must not merge pull requests, bypass approval requirements or modify unrelated components.
 
 Detailed execution requirements are defined in `agent.md`, while engineering practices are defined in `instructions.md`.
